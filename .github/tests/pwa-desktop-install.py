@@ -50,7 +50,11 @@ class Fixture(SimpleHTTPRequestHandler):
 
 
 def profile(pw, folder):
-    ctx = pw.chromium.launch_persistent_context(folder, executable_path=shutil.which('google-chrome'))
+    # Let the installed window use its native viewport and display mode.
+    ctx = pw.chromium.launch_persistent_context(
+        folder, executable_path=shutil.which('google-chrome'), no_viewport=True,
+        headless=False,
+    )
     page = ctx.pages[0]
     page.goto(origin)
     page.wait_for_function('!!navigator.serviceWorker.controller')
@@ -81,10 +85,20 @@ if __name__ == '__main__':
         ctx, page, cdp = profile(pw, folder)
         cdp.send('PWA.getOsAppState', dict(manifestId=origin))
         print('Desktop Chrome still installed after restart', flush=True)
+        # Set the Chrome profile's real launch preference, not emulated CSS media.
+        cdp.send('PWA.changeAppUserSettings', dict(manifestId=origin, displayMode='standalone'))
         with ctx.expect_page() as launched:
-            cdp.send('PWA.launch', dict(manifestId=origin))
+            target = cdp.send('PWA.launch', dict(manifestId=origin))
         app = launched.value
-        app.wait_for_selector('html.pwa-standalone', state='attached')
+        assert ctx.new_cdp_session(app).send('Target.getTargetInfo')['targetInfo']['targetId'] == target['targetId']
+        app.wait_for_load_state('domcontentloaded')
+        print('App launch', app.url, app.evaluate('''() => ({
+            standalone: matchMedia('(display-mode: standalone)').matches,
+            title:document.title, classes:document.documentElement.className,
+            installButton:!!document.getElementById('pwaInstallButton')
+        })'''), flush=True)
+        app.wait_for_selector('html.pwa-standalone', state='attached', timeout=10000)
+        assert app.locator('#pwaInstallButton').count() == 1
         assert app.locator('#pwaInstallButton').is_hidden()
         app.close()
         cdp.send('PWA.uninstall', dict(manifestId=origin))
