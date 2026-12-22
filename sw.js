@@ -1,11 +1,10 @@
-const CACHE = 'uvoria-v127';
+const CACHE = 'uvoria-v128';
 const RELEASE = 'dev';
 const RELEASE_CACHE = CACHE + '-' + RELEASE;
 const APP_SHELL = [
   './',
   './index.html',
   './login.html',
-  './offline.html',
   './privacy-policy.html',
   './personal-data-consent.html',
   './legal.css',
@@ -30,14 +29,24 @@ const APP_SHELL = [
   './icons/icon-maskable-512.png?v=5'
 ];
 
+async function precacheShell() {
+  const cache = await caches.open(RELEASE_CACHE);
+  // Only the offline document is required for navigation fallback. One
+  // transient failure (e.g. an icon returning 503) must not abort registration.
+  await cache.add('./offline.html');
+  for (let i = 0; i < APP_SHELL.length; i += 4) {
+    await Promise.allSettled(APP_SHELL.slice(i, i + 4).map(path => cache.add(path)));
+  }
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(RELEASE_CACHE).then(cache => cache.addAll(APP_SHELL)));
+  event.waitUntil(precacheShell());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key !== RELEASE_CACHE).map(key => caches.delete(key))))
+      .then(keys => Promise.all(keys.filter(key => key.startsWith('uvoria-v') && key !== RELEASE_CACHE).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
