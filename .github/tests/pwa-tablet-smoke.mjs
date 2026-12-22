@@ -66,3 +66,22 @@ assert(read('pwa.css').includes('@media (min-width:641px) and (max-width:1180px)
 assert(read('pwa.css').includes('Android tablet install CTA v48'), 'Android tablets must have a larger install CTA');
 assert(read('pwa.css').includes('@media (min-width:641px) and (max-width:1366px) and (pointer:coarse)'), 'Android tablet install CTA must cover common tablet widths');
 console.log('Tablet layout and cross-browser PWA regression checks OK');
+
+// The install control participates in the login header layout rather than
+// covering the login or connection form. Short screens may still scroll.
+assert(login.includes('id="pwaLoginMount"'));
+assert(pwa.includes("document.getElementById('pwaLoginMount') || document.body"));
+assert(read('login.js').includes('document.body.dataset.authState=name'));
+const viewportLayout = loginCss.slice(loginCss.indexOf('/* Viewport-fit login:'));
+assert(viewportLayout.includes('1.2dvh'));
+assert(viewportLayout.includes('#pwaLoginMount #pwaInstallButton'));
+assert(viewportLayout.includes('position:static'));
+assert(!/overflow-y\s*:\s*hidden|overflow\s*:\s*hidden/.test(viewportLayout), 'forms must remain scrollable when content exceeds the viewport');
+assert(index.includes('id="resultsStudentLeaderCard"'));
+for (const place of [1, 2, 3]) {
+  assert(appCss.includes('#resultsLeaderboardGrid .result-leader-list>.result-leader-row:nth-child(' + place + ')'), 'rank styling must apply to all result leaderboards');
+}
+assert(appCss.includes('#resultsStudentLeaders .result-leader-copy>b'));
+assert(appCss.includes('background:#19734a;color:#fff'));
+assert(appCss.includes('background:#f3cb50;color:#503700'));
+assert(appCss.includes('background:#b92936;color:#fff'));
