@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $data = read_json_body();
 $attemptId = (int)($data['attempt_id'] ?? 0);
 $finishReason = trim((string)($data['finish_reason'] ?? 'page_closed'));
-if (!in_array($finishReason, ['page_hidden', 'page_closed', 'browser_closed', 'window_blur'], true)) {
+if (!in_array($finishReason, ['page_hidden', 'page_closed', 'browser_closed', 'window_blur', 'fullscreen_exit'], true)) {
     $finishReason = 'page_closed';
 }
 if ($attemptId < 1) {
@@ -27,6 +27,7 @@ if ((string)$attempt['status'] !== 'in_progress') {
         'ok' => true,
         'already_submitted' => true,
         'status' => (string)$attempt['status'],
+        'result' => stored_attempt_result($pdo,$attempt),
     ]);
 }
 
@@ -47,9 +48,6 @@ if(($attempt['focus_policy']??'allow')!=='strict' && !in_array($finishReason, ['
     json_response(['ok'=>true,'active'=>true,'saved_answers'=>$savedSnapshotAnswers['count']]);
 }
 if($finishReason==='browser_closed')$finishReason='page_closed';
-if($finishReason==='window_blur'){
-    json_response(['ok'=>true,'active'=>true,'saved_answers'=>0]);
-}
 $completion = finalize_student_snapshot($pdo,$attempt,$answersSnapshot,$finishReason);
 $savedSnapshotAnswers = $completion['saved'];
 $result = $completion['result'];

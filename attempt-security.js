@@ -2,13 +2,14 @@ const AttemptSecurity = (() => {
   let state = null;
   let heartbeatTimer = null;
   let focusLossTimer = null;
-  let hiddenTimer = null;
+  let focusLostSince = null;
+  let focusWasEditing = false;
+  let wasFullscreen = false;
   const HEARTBEAT_MIN_MS = 25000;
   const HEARTBEAT_JITTER_MS = 10000;
-  const FOCUS_LOSS_GRACE_MS = 5000;
-  const HIDDEN_GRACE_MS = 5000;
+  // Brief visible blur can be a system/keyboard dialog, not a confirmed exit.
+  const FOCUS_LOSS_GRACE_MS = 1000;
   let hiddenHandled = false;
-  let hiddenSince = null;
 
   async function sendEvent(eventType, keepalive = false) {
     if (!state) return null;
@@ -64,9 +65,24 @@ const AttemptSecurity = (() => {
 
   function clearFocusTimers() {
     if (focusLossTimer) window.clearTimeout(focusLossTimer);
-    if (hiddenTimer) window.clearTimeout(hiddenTimer);
     focusLossTimer = null;
-    hiddenTimer = null;
+    focusLostSince = null;
+    focusWasEditing = false;
+  }
+
+  function fullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function touchTextEditing() {
+    // A soft keyboard/IME may temporarily take focus while a text editor remains active.
+    // Avoid claiming that this ambiguous signal proves the student opened another app.
+    if (!(typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints || 0)>0)) return false;
+    const element = document.activeElement;
+    if (!element) return false;
+    const tag = String(element.tagName || '').toUpperCase();
+    return element.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT'
+      || (tag === 'INPUT' && ['text','search','email','tel','url','number','password'].includes(String(element.type || 'text').toLowerCase()));
   }
 
   function isStrict() {
@@ -79,47 +95,33 @@ const AttemptSecurity = (() => {
     state.locked = true;
     state.lockReason = eventType;
     clearFocusTimers();
+    // Send an explicit, sticky terminal signal separately from the answer snapshot.
+    // A mobile browser may suspend immediately, so never wait for a hidden timer.
+    const terminalEvent = ({blur:'blur_exit',fullscreen:'fullscreen_exit',pagehide:'page_exit'})[eventType] || 'hidden_exit';
+    sendEvent(terminalEvent, true).catch(() => {});
     state.onLocked?.(eventType);
     state.onHidden?.(eventType);
-    sendEvent(eventType === 'blur' ? 'blur' : 'hidden', true).catch(() => {});
   }
 
   function handleVisibility() {
     if (!state) return;
-
     if (document.hidden) {
-      if (!isStrict()) {
-        sendEvent('hidden', true).catch(() => {});
-        return;
-      }
-
-      if (hiddenSince === null) {
-        hiddenSince = Date.now();
-        sendEvent('hidden_pending', true).catch(() => {});
-      }
-      if (hiddenTimer) window.clearTimeout(hiddenTimer);
-      hiddenTimer = window.setTimeout(() => {
-        hiddenTimer = null;
-        if (state && document.hidden) {
-          terminateForFocusLoss('hidden');
-        }
-      }, HIDDEN_GRACE_MS);
+      if (isStrict()) terminateForFocusLoss('hidden');
+      else sendEvent('hidden', true).catch(() => {});
       return;
     }
-
-    if (hiddenTimer) window.clearTimeout(hiddenTimer);
-    hiddenTimer = null;
-    const away = hiddenSince === null ? 0 : Date.now() - hiddenSince;
-    hiddenSince = null;
-    if (away >= HIDDEN_GRACE_MS && isStrict()) { terminateForFocusLoss('hidden'); return; }
 
     if (state.locked) {
       state.onHidden?.(state.lockReason||'hidden');
       heartbeat();
-      window.setTimeout(heartbeat, 700);
       return;
     }
 
+    if (isStrict() && focusLostSince!==null && !focusWasEditing && !document.hasFocus()
+      && Date.now()-focusLostSince >= FOCUS_LOSS_GRACE_MS) {
+      terminateForFocusLoss('blur');
+      return;
+    }
     hiddenHandled = false;
     sendEvent('visible').catch(() => {});
     heartbeat();
@@ -127,30 +129,44 @@ const AttemptSecurity = (() => {
 
   function handleWindowBlur() {
     if (!state || state.locked) return;
+    if (focusLostSince===null) {
+      focusLostSince=Date.now();
+      focusWasEditing=touchTextEditing();
+    }
     if (focusLossTimer) window.clearTimeout(focusLossTimer);
-
     focusLossTimer = window.setTimeout(() => {
-      focusLossTimer = null;
+      focusLossTimer=null;
       if (!state || document.hasFocus()) return;
-
-      // Visible blur is not evidence of leaving: keyboards, system dialogs and assistive tools can cause it.
-      if(document.hidden && isStrict())return; // visibility timer owns strict termination
+      if (isStrict() && document.hidden) { terminateForFocusLoss('hidden'); return; }
+      if (isStrict() && !focusWasEditing) { terminateForFocusLoss('blur'); return; }
       sendEvent('blur', true).catch(() => {});
     }, FOCUS_LOSS_GRACE_MS);
   }
 
   function handleWindowFocus() {
-    if (focusLossTimer) window.clearTimeout(focusLossTimer);
-    focusLossTimer = null;
-    if (!state || state.locked) return;
+    if (!state) return;
+    if (state.locked) {state.onHidden?.(state.lockReason || 'hidden');return;}
+    const elapsed=focusLostSince===null?0:Date.now()-focusLostSince;
+    // Timers can be frozen in suspended/nonfocused documents.
+    if (isStrict() && !focusWasEditing && elapsed>=FOCUS_LOSS_GRACE_MS) {
+      terminateForFocusLoss('blur');return;
+    }
+    clearFocusTimers();
     hiddenHandled = false;
     sendEvent('focus').catch(() => {});
   }
 
   function handlePageHide(event) {
-    if (!state || event.persisted) return;
+    if (!state) return;
     if (isStrict()) terminateForFocusLoss('pagehide');
-    else sendEvent('hidden', true).catch(() => {});
+    else if (!event.persisted) sendEvent('hidden', true).catch(() => {});
+  }
+
+  function handleFullscreenChange() {
+    if (!state || state.locked) return;
+    const active=fullscreenActive();
+    if (wasFullscreen && !active && isStrict()) terminateForFocusLoss('fullscreen');
+    wasFullscreen=active;
   }
 
   function handleReconnect(){if(state&&!document.hidden){handleVisibility();}}
@@ -167,18 +183,24 @@ const AttemptSecurity = (() => {
       onTerminated
     };
 
+    wasFullscreen=fullscreenActive();
     document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
     window.addEventListener('blur', handleWindowBlur);
     window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('online',handleReconnect);
     window.addEventListener('pageshow',handleReconnect);
-    heartbeat();
+    if (document.hidden && isStrict()) terminateForFocusLoss('hidden');
+    else heartbeat();
     scheduleHeartbeat(25000 + Math.floor(Math.random() * 5000));
   }
 
   function stop() {
     document.removeEventListener('visibilitychange', handleVisibility);
+    document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
     window.removeEventListener('blur', handleWindowBlur);
     window.removeEventListener('focus', handleWindowFocus);
     window.removeEventListener('pagehide', handlePageHide);
@@ -189,7 +211,7 @@ const AttemptSecurity = (() => {
     heartbeatTimer = null;
     state = null;
     hiddenHandled = false;
-    hiddenSince = null;
+    wasFullscreen = false;
   }
 
   function isLocked() {

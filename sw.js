@@ -1,4 +1,4 @@
-const CACHE = 'uvoria-v121';
+const CACHE = 'uvoria-v123';
 const RELEASE = 'dev';
 const RELEASE_CACHE = CACHE + '-' + RELEASE;
 const APP_SHELL = [
@@ -22,12 +22,12 @@ const APP_SHELL = [
   './favicon.png?v=4',
   './icons/urovia-mark.svg?v=1',
   './icons/urovia-mark-mono.svg?v=1',
-  './icons/uvoria-app.svg',
-  './icons/uvoria-maskable.svg',
-  './icons/icon-180.png?v=4',
-  './icons/icon-192.png?v=4',
-  './icons/icon-512.png?v=4',
-  './icons/icon-maskable-512.png?v=4'
+  './icons/uvoria-app.svg?v=5',
+  './icons/uvoria-maskable.svg?v=5',
+  './icons/icon-180.png?v=5',
+  './icons/icon-192.png?v=5',
+  './icons/icon-512.png?v=5',
+  './icons/icon-maskable-512.png?v=5'
 ];
 
 self.addEventListener('install', event => {

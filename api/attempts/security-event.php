@@ -11,7 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $data = read_json_body();
 $attemptId = (int)($data['attempt_id'] ?? 0);
 $eventType = trim((string)($data['event_type'] ?? ''));
-if ($attemptId < 1 || !in_array($eventType, ['hidden', 'hidden_pending', 'visible', 'blur', 'focus'], true)) {
+if ($attemptId < 1 || !in_array($eventType, ['hidden', 'hidden_pending', 'hidden_exit', 'blur_exit', 'fullscreen_exit', 'page_exit', 'visible', 'blur', 'focus'], true)) {
     json_response(['ok' => false, 'error' => 'Некорректное событие безопасности.'], 422);
 }
 
@@ -37,6 +37,10 @@ $stmt->execute([
     'details' => match ($eventType) {
         'hidden' => 'document.visibilityState=hidden',
         'hidden_pending' => 'document.visibilityState=hidden; awaiting grace period',
+        'hidden_exit' => 'confirmed visibility exit',
+        'blur_exit' => 'confirmed sustained focus loss',
+        'fullscreen_exit' => 'left an active fullscreen document',
+        'page_exit' => 'pagehide event',
         'visible' => 'document.visibilityState=visible',
         'blur' => 'window focus lost',
         'focus' => 'window focus restored',
@@ -44,7 +48,7 @@ $stmt->execute([
     },
 ]);
 
-if (in_array($eventType, ['hidden', 'blur'], true)) {
+if (in_array($eventType, ['hidden', 'blur', 'hidden_exit','blur_exit','fullscreen_exit','page_exit'], true)) {
     if (($attempt['focus_policy'] ?? 'allow') === 'strict') {
         $pdo->prepare(
             'UPDATE attempts
@@ -60,7 +64,7 @@ if (in_array($eventType, ['hidden', 'blur'], true)) {
     }
 
     audit_event(
-        $eventType === 'blur' ? 'attempt_window_blurred' : 'attempt_page_hidden',
+        in_array($eventType,['blur','blur_exit'],true) ? 'attempt_window_blurred' : 'attempt_page_hidden',
         'attempt',
         $attemptId,
         [

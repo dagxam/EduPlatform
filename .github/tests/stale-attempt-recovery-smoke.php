@@ -103,4 +103,15 @@ stale_assert($pdo->query("SELECT termination_reason FROM attempts WHERE id=9204"
 $pdo->exec("INSERT INTO attempts (id,assignment_id,student_id,status,started_at,last_seen_at,question_order_json) VALUES(9205,9201,9203,'in_progress',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'[9201]')");
 $pdo->prepare("UPDATE attempts SET last_seen_at=? WHERE id=9205")->execute([gmdate('Y-m-d H:i:s',time()-130)]);
 stale_assert(finalize_stale_attempts($pdo,9201,null,null)===1,'strict heartbeat timeout must end orphan attempt');
+// New terminal events are sticky even if a visible notification arrives later.
+foreach (['hidden_exit'=>'page_hidden','blur_exit'=>'window_blur','fullscreen_exit'=>'fullscreen_exit','page_exit'=>'page_closed'] as $event=>$reason) {
+    $id=9300+array_search($event,['hidden_exit','blur_exit','fullscreen_exit','page_exit']);
+    $pdo->prepare("INSERT INTO attempts (id,assignment_id,student_id,status,started_at,last_seen_at,question_order_json) VALUES(?,9201,9203,'in_progress',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'[9201]')")->execute([$id]);
+    $pdo->prepare("INSERT INTO attempt_security_events (attempt_id,event_type,created_at) VALUES(?,?,?)")->execute([$id,$event,gmdate('Y-m-d H:i:s',time()-10)]);
+    $pdo->prepare("INSERT INTO attempt_security_events (attempt_id,event_type) VALUES(?,'visible')")->execute([$id]);
+    $attempt=$pdo->query("SELECT *, 'strict' AS focus_policy FROM attempts WHERE id=".$id)->fetch();
+    stale_assert(attempt_exit_reason($pdo,$attempt,0)===$reason,'terminal signal must remain sticky: '.$reason);
+    stale_assert(finalize_stale_attempts($pdo,9201,null,null)===1,'server fallback did not close: '.$reason);
+    stale_assert($pdo->query("SELECT termination_reason FROM attempts WHERE id=".$id)->fetchColumn()===$reason,'incorrect reason: '.$reason);
+}
 echo "Stale attempt recovery smoke OK\n";

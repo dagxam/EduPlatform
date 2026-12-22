@@ -6,7 +6,7 @@ const script = readFileSync('pwa.js', 'utf8');
 const LEGACY_KEY = 'urovia-pwa-installed-v1';
 const INSTALLED_HINT_KEY = 'urovia-pwa-installed-v2';
 
-function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false } = {}) {
+function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false, webInstall = null, edge = false } = {}) {
   const entries = [];
   if (legacyInstalled) entries.push([LEGACY_KEY, '1']);
   if (installedHint) entries.push([INSTALLED_HINT_KEY, '1']);
@@ -75,7 +75,8 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
           ? 'Mozilla/5.0 (Linux; Android 15; Tablet) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36'
           : (yandex
             ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 YaBrowser/26.10.0.0'
-            : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36')),
+            : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36' + (edge ? ' Edg/140.0' : ''))),
+      ...(webInstall ? {install: webInstall} : {}),
       platform: ios ? 'iPhone' : 'Win32',
       maxTouchPoints: ios ? 5 : 0,
       standalone: standalone && ios,
@@ -153,7 +154,12 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
   assert.equal(h.store.get(INSTALLED_HINT_KEY), '1', 'confirmed install persists an installed hint');
 
   const reopened = harness({ installedHint: true });
-  assert.equal(reopened.hidden(), true, 'confirmed installed PWA keeps install action hidden after browser reopen');
+  await reopened.settle();
+  assert.equal(reopened.hidden(), false, 'stale hint with no detected PWA must not block reinstall');
+  assert.equal(reopened.store.has(INSTALLED_HINT_KEY), false);
+  const detected = harness({ installedHint: true, relatedInstalled: true });
+  await detected.settle();
+  assert.equal(detected.hidden(), true, 'confirmed installed PWA remains hidden when detected');
 }
 
 // Installed PWA launched from its icon: no duplicate install action.
@@ -247,4 +253,35 @@ assert.equal(harness({ standalone: true }).hidden(), true);
   assert.equal(reopened.hidden(), true, 'confirmed iOS install must keep the button hidden after reopening Safari');
 }
 
+// Android/Windows: a browser-delivered event must win over the experimental API.
+for (const options of [{ android: true }, { edge: true }, {}]) {
+  let called = 0;
+  let fallback = 0;
+  const h = harness({...options, webInstall: async () => { fallback++; throw new Error('unsupported'); }});
+  h.emit('beforeinstallprompt', {
+    preventDefault() {},
+    prompt: async () => { called++; },
+    userChoice: Promise.resolve({ outcome: 'accepted' })
+  });
+  await h.node('pwaInstallButton').click();
+  assert.equal(called, 1);
+  assert.equal(fallback, 0);
+  assert.equal(h.hidden(), true);
+}
+// Windows Web Install API-only browser, with no deferred native event.
+{
+  let calls = 0;
+  const h = harness({edge: true, webInstall: async () => {calls++;}});
+  await h.node('pwaInstallButton').click();
+  assert.equal(calls, 1);
+  assert.equal(h.hidden(), true);
+}
+// iOS must never use Chromium prompt even if an unusual feature is exposed.
+{
+  let calls = 0;
+  const h = harness({ios: true, webInstall: async () => {calls++;}});
+  await h.node('pwaInstallButton').click();
+  assert.equal(calls, 0);
+  assert.match(h.node('pwaGuideSteps').textContent || h.node('pwaGuideDescription').textContent, /Safari/);
+}
 console.log('PWA installation behavior OK: Android native install, iOS instructions, persistent installed state and reinstall');
