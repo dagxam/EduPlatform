@@ -32,10 +32,11 @@ assert(pwa.includes('showInstallGuide'));
 assert(pwa.includes('isYandex()'));
 assert(pwa.includes('beforeinstallprompt'));
 assert(apache.includes('application/manifest+json .webmanifest'));
-assert(pwa.includes("window.addEventListener('appinstalled', () => markInstalled({ persist: true }))"));
-assert(pwa.includes('pwaInstallConfirmed'));
+assert(pwa.includes("window.addEventListener('appinstalled'"));
+assert(!pwa.includes('pwaInstallConfirmed'), 'no button can declare an unverified installation');
+assert(pwa.includes('pwaCheckInstall'));
 assert(pwa.includes('urovia-pwa-installed-v1'), 'legacy install key must be cleared for users upgrading from old builds');
-assert(pwa.includes('urovia-pwa-installed-v2'), 'confirmed install state must persist across ordinary browser reopen');
+assert(pwa.includes('urovia-pwa-installed-v2'), 'recognize and remove stale confirmation hints from earlier builds');
 assert(pwa.includes('clearLegacyInstalledFlag()'));
 assert(pwa.includes('getInstalledRelatedApps'), 'supported browsers should detect an already-installed PWA');
 assert(Array.isArray(manifest.related_applications) && manifest.related_applications.some(app => app.platform === 'webapp' && app.url.includes('manifest.webmanifest')));
@@ -55,9 +56,9 @@ assert(!read('pwa.css').includes('.pwa-update-shortcut'), 'duplicate update shor
 assert(pwa.includes('urovia:assessment-state'), 'PWA updates must listen to assessment state');
 assert(pwa.includes('assessmentUiVisible'), 'PWA update toast must be deferred while a student assessment is visible');
 assert(pwa.includes('Android · установить как приложение'), 'Android install button should be device-aware');
-assert(pwa.includes('Готово, установлено ✓'), 'iOS guide must include explicit post-install confirmation');
+assert(pwa.includes('Открывать как веб-приложение'), 'iOS guide must distinguish the web app from a bookmark');
 assert(pwa.includes('APK-файл для этого не требуется'), 'Android guide should explain browser app installation');
-assert(pwa.includes("if (isIOS()) {\n        showInstallGuide();"), 'iOS button must open installation instructions directly');
+assert(pwa.includes('На экран Домой'), 'iOS guide must include the Safari menu action');
 assert(pwa.includes('Открываем установку…'), 'native Android prompt should show clear progress state');
 assert(pwa.includes("typeof navigator.install === 'function'"), 'Android should detect the modern Web Install API when available');
 assert(/\bnavigator\.install\(\)/.test(pwa), 'Android should invoke the modern Web Install API from the install action');
@@ -87,3 +88,39 @@ assert(appCss.includes('background:#f3cb50;color:#503700'));
 assert(appCss.includes('background:#b92936;color:#fff'));
 
 assert(appCss.includes('container:cabinet-bar / inline-size'));
+
+// A single failing optional resource must not leave the worker redundant.
+// No API calls, unrelated caches or application records are touched.
+const {runInNewContext} = await import('node:vm');
+const handlers = {};
+const cached = [];
+const removed = [];
+let offlineFailure = false;
+const self = {
+  addEventListener(type, cb) { handlers[type] = cb; },
+  clients: { claim() {} }
+};
+const caches = {
+  async open() {
+    return { async add(path) {
+      if (path.includes('favicon') || (offlineFailure && path === './offline.html')) throw new Error('HTTP 503');
+      cached.push(path);
+    } };
+  },
+  async keys() { return ['uvoria-v120-old', 'unrelated-cache']; },
+  async delete(key) { removed.push(key); }
+};
+runInNewContext(sw, { self, caches });
+function runWorker(type) {
+  let work;
+  handlers[type]({waitUntil(task) { work = task; }});
+  return work;
+}
+await runWorker('install');
+assert(cached.includes('./offline.html') && cached.includes('./pwa.js') && cached.includes('./icons/icon-512.png?v=5'));
+assert(!cached.some(path => path.includes('/api/')));
+await runWorker('activate');
+assert.deepEqual(removed, ['uvoria-v120-old']);
+offlineFailure = true;
+await assert.rejects(runWorker('install'), /503/);
+console.log('Service worker optional 503, required offline fallback and isolated cache cleanup OK');

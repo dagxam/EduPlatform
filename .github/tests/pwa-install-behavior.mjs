@@ -14,6 +14,8 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
   const nodes = new Map();
   const windowListeners = new Map();
   const timers = new Map();
+  const docListeners = new Map();
+  let displayChanged;
   let nextTimer = 1;
 
   class FakeElement {
@@ -35,7 +37,8 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
       this.textContent = '';
       this.disabled = false;
     }
-    setAttribute() {}
+    set className(value) { value.split(' ').forEach(name => this.classList.add(name)); }
+    setAttribute(name, value) { this[name] = value; }
     addEventListener(type, callback) { this.listeners.set(type, callback); }
     append(...items) { this.textContent += items.map(item => typeof item === 'string' ? item : item.textContent).join(' '); }
     replaceChildren() { this.textContent = ''; }
@@ -66,10 +69,11 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     createElement() { return new FakeElement(); },
     createTextNode(value) { return String(value); },
     getElementById(id) { return nodes.get(id) || null; },
-    addEventListener() {}
+    addEventListener(type, cb) { docListeners.set(type, cb); }
   };
 
   const window = {
+    location: {origin: "https://urovia.ru"},
     navigator: {
       userAgent: customUa || (ios
         ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
@@ -84,6 +88,8 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
       maxTouchPoints: touchPoints ?? (ios ? 5 : 0),
       standalone: standalone && ios,
       async getInstalledRelatedApps() {
+        if (typeof relatedInstalled === 'function') return relatedInstalled();
+        if (Array.isArray(relatedInstalled)) return relatedInstalled;
         return relatedInstalled
           ? [{ platform: 'webapp', url: 'https://urovia.ru/manifest.webmanifest', id: 'https://urovia.ru/' }]
           : [];
@@ -91,7 +97,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     },
     matchMedia: query => ({
       matches: (standalone && query === '(display-mode: standalone)') || (coarse && /pointer: coarse/.test(query)),
-      addEventListener() {}
+      addEventListener(type, cb) { displayChanged = cb; }
     }),
     localStorage: {
       getItem: key => store.get(key) ?? null,
@@ -108,7 +114,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     navigator: window.navigator,
     document,
     sessionStorage: { getItem: () => null, setItem() {} },
-    console
+    console, URL
   };
 
   runInNewContext(script, context, { filename: 'pwa.js' });
@@ -124,178 +130,18 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     return fn(event);
   };
   const hidden = () => node('pwaInstallButton').classList.contains('hidden');
-  const settle = async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  };
-
+  const settle = () => new Promise(resolve => setImmediate(resolve));
   const expireTimers = () => {for (const [id,fn] of [...timers]) {if (timers.delete(id)) fn();}};
-  return { node, emit, hidden, store, settle, expireTimers, setRelated(value) {relatedInstalled=value;} };
-}
-
-// Fresh ordinary browser: install action is immediately visible.
-{
-  const h = harness();
-  assert.equal(h.hidden(), false);
-  await h.settle();
-  assert.equal(h.hidden(), false);
-  h.emit('appinstalled');
-  assert.equal(h.hidden(), true, 'appinstalled hides the button in the current browser session');
-}
-
-// Obsolete persisted "installed" flag must never hide the action after uninstall/reopen.
-{
-  const h = harness({ legacyInstalled: true });
-  assert.equal(h.hidden(), false, 'legacy localStorage flag must not hide install button');
-  assert.equal(h.store.has(LEGACY_KEY), false, 'legacy flag is cleared during initialization');
-}
-
-// Confirmed installation remains hidden after reopening an ordinary browser tab.
-{
-  const h = harness();
-  h.emit('appinstalled');
-  assert.equal(h.hidden(), true);
-  assert.equal(h.store.get(INSTALLED_HINT_KEY), '1', 'confirmed install persists an installed hint');
-
-  const reopened = harness({ installedHint: true });
-  await reopened.settle();
-  assert.equal(reopened.hidden(), false, 'stale hint with no detected PWA must not block reinstall');
-  assert.equal(reopened.store.has(INSTALLED_HINT_KEY), false);
-  const detected = harness({ installedHint: true, relatedInstalled: true });
-  await detected.settle();
-  assert.equal(detected.hidden(), true, 'confirmed installed PWA remains hidden when detected');
-}
-
-// Installed PWA launched from its icon: no duplicate install action.
-assert.equal(harness({ standalone: true }).hidden(), true);
-
-// Supported browsers can detect an installed related PWA.
-{
-  const h = harness({ relatedInstalled: true });
-  assert.equal(h.hidden(), false, 'button starts visible before async installed-app detection');
-  await h.settle();
-  assert.equal(h.hidden(), true, 'installed related PWA hides duplicate install action');
-}
-
-// A fresh native prompt is authoritative evidence that installation is available now
-// and clears a persisted installed hint after uninstall.
-{
-  const h = harness({ legacyInstalled: true, installedHint: true });
-  let prevented = false;
-  h.emit('beforeinstallprompt', {
-    preventDefault() { prevented = true; },
-    prompt: async () => {},
-    userChoice: Promise.resolve({ outcome: 'dismissed' })
-  });
-  assert.equal(prevented, true);
-  assert.equal(h.hidden(), false);
-  assert.equal(h.store.has(INSTALLED_HINT_KEY), false, 'fresh native prompt clears stale installed hint');
-}
-
-// Android tablet uses the native PWA install prompt when the browser provides it.
-{
-  const h = harness({ android: true });
-  assert.match(h.node('pwaInstallButton').innerHTML, /Android · установить как приложение/);
-  let promptCalled = false;
-  h.emit('beforeinstallprompt', {
-    preventDefault() {},
-    prompt: async () => { promptCalled = true; },
-    userChoice: Promise.resolve({ outcome: 'accepted' })
-  });
-  await h.node('pwaInstallButton').click();
-  assert.equal(promptCalled, true, 'Android install button must open the native install prompt');
-  assert.equal(h.hidden(), false, 'accepted alone must not hide the button');
-  h.emit('appinstalled');
-  assert.equal(h.hidden(), true, 'confirmed Android install hides the button');
-  assert.equal(h.store.get(INSTALLED_HINT_KEY), '1', 'accepted Android install persists installed state');
-}
-
-// Accepted native install hides the button for the current browser session.
-{
-  const h = harness();
-  h.emit('beforeinstallprompt', {
-    preventDefault() {},
-    prompt: async () => {},
-    userChoice: Promise.resolve({ outcome: 'accepted' })
-  });
-  await h.node('pwaInstallButton').click();
-  h.emit('appinstalled');
-  assert.equal(h.hidden(), true);
-}
-
-// Yandex Browser follows the same installed behavior: once installation is
-// confirmed, the install action disappears and no desktop-shortcut helper is shown.
-{
-  const h = harness({ yandex: true });
-  h.emit('beforeinstallprompt', {
-    preventDefault() {},
-    prompt: async () => {},
-    userChoice: Promise.resolve({ outcome: 'accepted' })
-  });
-  await h.node('pwaInstallButton').click();
-  assert.equal(h.hidden(), false);
-  h.emit('appinstalled');
-  assert.equal(h.hidden(), true, 'Yandex must hide install action after confirmed install');
-  assert.doesNotMatch(h.node('pwaInstallButton').innerHTML, /Создать ярлык UROVIA/);
-}
-
-{
-  const h = harness({ yandex: true, relatedInstalled: true });
-  await h.settle();
-  assert.equal(h.hidden(), true, 'already-installed Yandex web app must not show an extra shortcut button');
-}
-
-// On iOS the button opens share-sheet instructions. After the user confirms that
-// the app was added to the Home Screen, the install action remains hidden.
-{
-  const h = harness({ ios: true });
-  assert.match(h.node('pwaInstallButton').innerHTML, /iPhone \/ iPad/);
-  await h.node('pwaInstallButton').click();
-  assert.equal(h.node('pwaInstallGuide').classList.contains('hidden'), false);
-  assert.match(h.node('pwaGuideDescription').textContent, /Safari/);
-  assert.equal(h.node('pwaInstallConfirmed').textContent, 'Готово, установлено ✓');
-  await h.node('pwaInstallConfirmed').click();
-  assert.equal(h.hidden(), true);
-  assert.equal(h.store.get(INSTALLED_HINT_KEY), '1', 'iOS manual install confirmation persists installed state');
-
-  const reopened = harness({ ios: true, installedHint: true });
-  assert.equal(reopened.hidden(), true, 'confirmed iOS install must keep the button hidden after reopening Safari');
-}
-
-// Android/Windows: a browser-delivered event must win over the experimental API.
-for (const options of [{ android: true }, { edge: true }, {}]) {
-  let called = 0;
-  let fallback = 0;
-  const h = harness({...options, webInstall: async () => { fallback++; throw new Error('unsupported'); }});
-  h.emit('beforeinstallprompt', {
-    preventDefault() {},
-    prompt: async () => { called++; },
-    userChoice: Promise.resolve({ outcome: 'accepted' })
-  });
-  await h.node('pwaInstallButton').click();
-  assert.equal(called, 1);
-  assert.equal(fallback, 0);
-  h.emit('appinstalled');
-  assert.equal(h.hidden(), true);
-}
-// Windows Web Install API-only browser, with no deferred native event.
-{
-  let calls = 0;
-  const h = harness({edge: true, webInstall: async () => {calls++;}});
-  await h.node('pwaInstallButton').click();
-  assert.equal(calls, 1);
-  h.emit('appinstalled');
-  assert.equal(h.hidden(), true);
-}
-// iOS must never use Chromium prompt even if an unusual feature is exposed.
-{
-  let calls = 0;
-  const h = harness({ios: true, webInstall: async () => {calls++;}});
-  await h.node('pwaInstallButton').click();
-  assert.equal(calls, 0);
-  assert.match(h.node('pwaGuideDescription').textContent, /Safari/);
-  assert.match(h.node('pwaGuideSteps').textContent, /Поделиться/);
+  return {
+    node, emit, hidden, store, settle, expireTimers, navigator: window.navigator,
+    guideOpen: () => !node('pwaInstallGuide').classList.contains('hidden'),
+    busy: () => node('pwaInstallButton')['aria-disabled'] === 'true',
+    tap: () => node('pwaInstallButton').click(),
+    activate: () => node('pwaNativeGuideAction').click(),
+    docEvent: (type, event = {}) => docListeners.get(type)(event),
+    setRelated(value) { relatedInstalled = value; },
+    setStandalone(value) { standalone = value; displayChanged(); }
+  };
 }
 
 // Android desktop mode hides platform. Browser-specific signals or neutral touchscreen guidance.
@@ -331,89 +177,263 @@ for (const [options, title, part] of [
   assert.equal(h.node('pwaGuideTitle').textContent,title);
   assert(h.node('pwaGuideSteps').textContent.includes(part),part);
 }
-// Even browser-specific guidance must not intercept a real native install event.
-for (const customUa of [linuxDesktopUa + ' MiuiBrowser/17.0', linuxDesktopUa + ' YaBrowser/26.0',linuxDesktopUa + ' SamsungBrowser/26.0']) {
-  const h = harness({customUa, touchPoints:5, coarse:true});
-  let prompted=false;
-  h.emit('beforeinstallprompt',{preventDefault(){},prompt:async()=>{prompted=true;},userChoice:Promise.resolve({outcome:'accepted'})});
-  await h.node('pwaInstallButton').click();
-  assert(prompted);
-  h.emit('appinstalled');
+
+function capture(h, prompt, userChoice) {
+  const event = { cancelable: true, prompt, userChoice, preventDefault() { this.prevented = true; } };
+  h.emit('beforeinstallprompt', event);
+  assert(event.prevented, 'no automatic banner may race the saved prompt');
+  return event;
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+const accepted = { outcome: 'accepted' };
+const dismissed = { outcome: 'dismissed' };
+const hung = new Promise(() => {});
+const realApp = {platform: 'webapp', url: 'https://urovia.ru/manifest.webmanifest', id: 'https://urovia.ru/'};
+const tablet = 'Mozilla/5.0 (Linux; Android 15; Redmi Pad Pro 5G) Chrome/140.0 ';
+
+// Both entry buttons and both result promises share exactly one operation.
+for (const suffix of ['YaBrowser/26.0', 'MiuiBrowser/17.0', 'SamsungBrowser/26.0', 'EdgA/141', 'OPR/119', '']) {
+  let calls = 0, web = 0;
+  const h = harness({customUa: tablet + suffix, touchPoints: 5, webInstall: () => { web++; }});
+  await h.settle();
+  const choice = deferred();
+  const first = capture(h, () => { calls++; return hung; }, choice.promise);
+  const click = h.tap();
+  assert.equal(calls, 1, 'prompt must run synchronously in this gesture');
+  assert.equal(web, 0);
+  assert(!h.guideOpen(), 'never overlay a pending system prompt');
+  assert(h.busy());
+  h.emit('beforeinstallprompt', first); // same object cannot be consumed twice
+  await h.tap();
+  const next = capture(h, () => { calls++; return Promise.resolve(accepted); });
+  await h.tap();
+  await h.activate();
+  await click;
+  assert.equal(calls, 1, 'a new event must not unlock an active attempt');
+  choice.resolve(dismissed); // prompt() itself never settles
+  await h.settle();
+  assert(h.guideOpen() && !h.hidden() && !h.busy());
+  assert.match(h.node('pwaNativeGuideStatus').textContent, /закрыто/);
+  assert.equal(calls, 1, 'cancellation never starts a retry');
+  assert(!h.node('pwaNativeGuideAction').classList.contains('hidden'));
+  await h.activate();
+  assert.equal(calls, 2, 'new event consumed only on explicit tap');
+  assert(!h.hidden() && h.guideOpen(), 'accepted is not proof of installation');
+  h.emit('beforeinstallprompt', next);
+  h.emit('appinstalled', {isTrusted: true});
+  h.emit('focus');
+  h.emit('pageshow');
+  h.docEvent('visibilitychange');
+  await h.settle();
+  assert(h.guideOpen() && !h.hidden(), 'early Android appinstalled must not flash and close the guide');
+  h.expireTimers();
+  await h.settle();
+  assert(h.guideOpen() && !h.busy());
+  await h.tap();
+  assert.equal(calls, 2);
+  assert.equal(web, 0, 'no second API after a consumed event');
+  assert.equal(h.store.size, 0);
+  h.setRelated([realApp]);
+  h.emit('appinstalled', {isTrusted: true});
+  await h.settle();
+  assert(h.hidden() && !h.guideOpen(), 'late verified install');
+  h.expireTimers();
+  assert(!h.guideOpen());
+}
+
+// The guide has to survive a trailing tap, focus changes, early cancellation,
+// a hanging or missing userChoice, and a late event delivered inside it.
+for (const brand of ['Yandex Browser', 'Mi Browser']) {
+  const h = harness({customUa:linuxDesktopUa, platform:'Linux x86_64', uaDataPlatform:'Android',
+    brands:[{brand}], touchPoints:5, coarse:true});
+  await h.tap();
+  assert(h.guideOpen());
+  assert(!h.node('pwaAndroidOptions').classList.contains('hidden'));
+  assert(h.node('pwaNativeGuideAction').classList.contains('hidden'));
+  await h.node('pwaInstallGuide').click();
+  h.emit('focus');
+  await h.settle();
+  assert(h.guideOpen());
+  let calls = 0;
+  capture(h, () => {calls++; return Promise.resolve(dismissed);}, hung);
+  assert.equal(calls, 0);
+  assert(!h.node('pwaNativeGuideAction').classList.contains('hidden'));
+  await h.activate();
+  await h.settle();
+  assert(h.guideOpen() && !h.busy());
+  assert.match(h.node('pwaInstallReport').textContent, /dismissed/);
+  await h.node('pwaCheckInstall').click();
+  await h.settle();
+  assert(h.guideOpen() && !h.hidden());
+  assert.equal(calls, 1);
+  capture(h, () => { calls++; return hung; });
+  await h.activate();
+  h.docEvent('keydown', { key: 'Escape' });
+  assert(h.guideOpen(), 'Escape from native UI must not dismiss both dialogs');
+  await h.node('pwaGuideClose').click();
+  h.expireTimers();
+  assert(!h.guideOpen(), 'respect explicit close, even after timeout');
+}
+
+for (const kind of ['throw', 'rejected', 'accepted', 'no-answer', 'userChoice-error', 'missing', 'sync-event']) {
+  const h = harness({android:true});
+  let calls = 0;
+  const decision = deferred();
+  capture(h, () => {
+    calls++;
+    if (kind === 'throw') throw new Error('unavailable');
+    if (kind === 'rejected') return Promise.reject(new Error('cancelled'));
+    if (kind === 'sync-event') h.emit('appinstalled',{isTrusted:true});
+    if (kind === 'no-answer') return hung;
+    if (kind === 'accepted') decision.resolve(accepted);
+    if (kind === 'userChoice-error') decision.reject(new Error('choice failed'));
+  }, kind === 'missing' ? undefined : decision.promise);
+  await h.tap();
+  await h.settle();
+  if (kind === 'accepted') assert(h.busy() && !h.guideOpen());
+  h.expireTimers();
+  await h.settle();
+  assert(!h.hidden() && h.guideOpen() && !h.busy(), kind);
+  await h.tap();
+  assert.equal(calls, 1);
+}
+
+// Web Install may be the only available API. Empty, false, failed and hanging
+// results must all leave a usable path without invoking it a second time.
+for (const result of [{}, undefined, false, dismissed, hung, 'abort', 'throw']) {
+  let calls = 0;
+  const h = harness({android:true, webInstall() {
+    calls++;
+    if (result === 'abort') return Promise.reject({name:'AbortError'});
+    if (result === 'throw') throw new Error('unsupported');
+    return result;
+  }});
+  const first = h.tap();
+  assert.equal(calls, 1);
+  await h.tap();
+  await first;
+  await h.settle();
+  h.expireTimers();
+  await h.settle();
+  assert(!h.hidden() && !h.busy() && h.guideOpen());
+  await h.tap();
+  assert.equal(calls, 1);
+  assert.equal(h.store.size, 0);
+}
+
+// A timed-out operation may finish after a subsequent, explicitly started one.
+{
+  const result = deferred();
+  const h = harness({android:true, webInstall: () => result.promise});
+  await h.tap();
+  h.expireTimers();
+  assert(h.guideOpen());
+  const second = deferred();
+  capture(h, () => second.promise);
+  await h.activate();
+  result.resolve({});
+  await h.settle();
+  assert(h.busy() && h.guideOpen());
+  h.setRelated(true);
+  second.resolve(accepted);
+  await h.settle();
+  assert(h.hidden() && !h.guideOpen());
+}
+
+// A delayed installed-app check from before the click cannot close the UI.
+{
+  const stale = deferred();
+  const h = harness({android:true, relatedInstalled: () => stale.promise});
+  h.setRelated(false);
+  capture(h, () => dismissed);
+  await h.tap();
+  stale.resolve([realApp]);
+  await h.settle();
+  assert(h.guideOpen() && !h.hidden());
+  h.setRelated([{platform:'webapp'}, {...realApp, id:'https://urovia.ru.invalid/'},
+    {...realApp, url:'https://example.net/manifest.webmanifest'}, {...realApp, platform:'play'},
+    {platform:'webapp', id:'/another/'}, {platform:'webapp', url:'/other.webmanifest'}]);
+  await h.node('pwaCheckInstall').click();
+  await h.settle();
+  assert(h.guideOpen() && !h.hidden(), 'unrelated apps must never count');
+  h.setRelated([{platform:'webapp', url:'/manifest.webmanifest'}]);
+  await h.node('pwaCheckInstall').click();
+  await h.settle();
+  assert(h.hidden() && !h.guideOpen());
+}
+
+// Reopen, uninstall with and without a reload, then install again.
+for (const options of [{android:true}, {edge:true}, {yandex:true}, {}]) {
+  const h = harness({...options, installedHint:true, legacyInstalled:true, relatedInstalled:true});
+  assert.equal(h.store.has(LEGACY_KEY), false);
+  assert.equal(h.store.has(INSTALLED_HINT_KEY), false);
+  await h.settle();
   assert(h.hidden());
+  h.setRelated(false);
+  h.emit('pageshow');
+  await h.settle();
+  assert(!h.hidden());
+  capture(h, () => { h.setRelated(true); return accepted; });
+  await h.tap();
+  await h.settle();
+  assert(h.hidden());
+  const reopened = harness({...options, installedHint:true});
+  await reopened.settle();
+  assert(!reopened.hidden(), 'old hints never block reinstall');
 }
-
-
-// A false accepted choice / resolved Web Install must not hide the action without confirmation.
-for (const customUa of [linuxDesktopUa + ' YaBrowser/26.0', linuxDesktopUa + ' MiuiBrowser/17.0']) {
-  for (const installKind of ['native', 'web', 'dismissed', 'hung']) {
-    let calls=0;
-    const hanging = new Promise(()=>{});
-    const h=harness({customUa, touchPoints:5,coarse:true,webInstall: installKind==='web'? async()=>{calls++; return {};}:null});
-    if (installKind!=='web') h.emit('beforeinstallprompt',{
-      preventDefault(){},
-      prompt:async()=>{calls++; if(installKind==='hung') await hanging;},
-      userChoice:Promise.resolve({outcome:installKind==='dismissed'?'dismissed':'accepted'})
-    });
-    const first=h.node('pwaInstallButton').click();
-    if(installKind!=='hung') await first;
-    else await h.settle();
-    assert.equal(calls,1);
-    assert.equal(h.node('pwaInstallGuide').classList.contains('hidden'),false,'a vendor swallowing the request still gets immediate options');
-    assert.equal(h.node('pwaAndroidOptions').classList.contains('hidden'),false,'Android alternative is visible');
-    assert.equal(h.node('pwaInstallConfirmed').classList.contains('hidden'),true,'no fake installation confirmation');
-    assert.equal(h.hidden(),false,'no actual installation evidence must leave CTA visible');
-    assert.equal(h.store.has(INSTALLED_HINT_KEY),false);
-    h.expireTimers();
-    assert.equal(h.hidden(),false);
-    assert.equal(h.node('pwaInstallButton').disabled,false);
-    assert.equal(h.node('pwaInstallGuide').classList.contains('hidden'),false,'browser guide appears after failed or silent prompt');
-    await h.node('pwaInstallButton').click();
-    assert.equal(calls,1,'must not retry a consumed/possibly pending system prompt');
-  }
-}
-// Positive installed-related-app confirmation after the prompt is sufficient.
 {
-  const h=harness({edge:true});
-  h.emit('beforeinstallprompt',{preventDefault(){},prompt:async()=>{h.setRelated(true);},userChoice:Promise.resolve({outcome:'accepted'})});
-  await h.node('pwaInstallButton').click();await h.settle();
-  assert(h.hidden()); assert.equal(h.store.get(INSTALLED_HINT_KEY),'1');
-  h.expireTimers(); assert(h.node('pwaInstallGuide').classList.contains('hidden'));
+  const h = harness({edge:true,webInstall: () => Promise.resolve({})});
+  await h.tap();
+  h.emit('appinstalled', {isTrusted:false});
+  assert(!h.hidden());
+  h.emit('appinstalled', {isTrusted:true});
+  assert(h.hidden(), 'desktop browser installation confirmation');
+  capture(h, () => dismissed);
+  assert(!h.hidden(), 'fresh prompt after desktop uninstall');
 }
-// Native event still succeeds even after a timeout; no synthetic event is generated.
+
+// iOS does not provide confirmation to the ordinary browser tab.
 {
-  const h=harness();
-  h.emit('beforeinstallprompt',{preventDefault(){},prompt:async()=>{},userChoice:Promise.resolve({outcome:'accepted'})});
-  await h.node('pwaInstallButton').click();h.expireTimers();
-  assert.equal(h.hidden(),false);
-  h.emit('appinstalled');assert(h.hidden());assert(h.node('pwaInstallGuide').classList.contains('hidden'));
+  let calls = 0;
+  const h = harness({ios:true, installedHint:true, webInstall: () => {calls++;}});
+  capture(h, () => {calls++;});
+  await h.tap();
+  assert.equal(calls,0);
+  assert.match(h.node('pwaInstallHint').textContent, /iPhone/);
+  assert.match(h.node('pwaGuideSteps').textContent, /Поделиться/);
+  assert(h.node('pwaCheckInstall').classList.contains('hidden'));
+  assert(h.guideOpen() && !h.hidden());
+  h.setStandalone(true);
+  assert(!h.guideOpen() && h.hidden());
+  h.setStandalone(false);
+  assert(!h.hidden());
+  assert(harness({ios:true, standalone:true}).hidden());
 }
-
-console.log('PWA installation behavior OK: Android native install, iOS instructions, persistent installed state and reinstall');
-
-// A real browser installation event can arrive while the user is reading the
-// guide. Its automatic UI must survive; the install action must work *inside*
-// that guide with a fresh user gesture, without visiting Chrome or reloading.
-for(const brand of ['Yandex Browser','Mi Browser']){
- const h=harness({customUa:linuxDesktopUa,platform:'Linux x86_64',uaDataPlatform:'Android',
-                  brands:[{brand}],touchPoints:5,coarse:true});
- await h.node('pwaInstallButton').click();
- assert.match(h.node('pwaInstallButton').innerHTML,/Добавить UROVIA на главный экран/);
- assert.equal(h.node('pwaInstallGuide').classList.contains('hidden'),false);
- assert.equal(h.node('pwaNativeGuideAction').classList.contains('hidden'),true);
- let cancelled=false,calls=0;
- h.emit('beforeinstallprompt',{preventDefault(){cancelled=true;},prompt(){calls++;return Promise.resolve({outcome:'accepted'});}});
- assert.equal(cancelled,false,'preserve mobile vendor native install UI');
- assert.equal(h.node('pwaNativeGuideAction').classList.contains('hidden'),false);
- await h.node('pwaNativeGuideAction').click();assert.equal(calls,1);
- assert.equal(h.hidden(),false,'a click is not an installation');
- h.emit('appinstalled');assert(h.hidden());
-}
-
-// Never allow a newly arriving automatic banner to interrupt an active exam.
 {
- const h=harness({customUa:linuxDesktopUa+' YaBrowser/26.0',touchPoints:5,coarse:true});
- h.emit('urovia:assessment-state',{detail:{active:true}});
- let prevented=false;
- h.emit('beforeinstallprompt',{preventDefault(){prevented=true;},prompt:async()=>{}});
- assert(prevented,'an active exam must keep automatic installation UI suppressed');
+  let calls = 0;
+  const h = harness({android:true});
+  h.emit('beforeinstallprompt', {cancelable:false, preventDefault(){}, prompt(){calls++;}});
+  await h.tap();
+  assert(h.guideOpen() && calls === 0);
+  capture(h, () => {calls++; return hung;});
+  h.navigator.userActivation = {isActive:false};
+  await h.activate();
+  assert.equal(calls,0);
+  h.navigator.userActivation.isActive = true;
+  await h.activate();
+  assert.equal(calls,1);
+  h.emit('urovia:assessment-state', {detail:{active:true}});
+  capture(h, () => {calls++;});
+  h.expireTimers();
+  await h.tap();
+  assert(!h.guideOpen() && h.hidden() && calls === 1);
+  h.emit('urovia:assessment-state', {detail:{active:false}});
+  assert(!h.hidden() && !h.guideOpen());
 }
+console.log('PWA lifecycle OK: single gesture, cancellation, late results, actual identity, reopen and reinstall');
