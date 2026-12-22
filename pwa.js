@@ -14,6 +14,7 @@
   let reloadPending = false;
   let installedThisSession = false;
   let relatedPwaInstalled = false;
+  let installStateRevision = 0;
   let releaseUpdateAvailable = false;
   let latestReleaseVersion = '';
   let updateCheckTimer = null;
@@ -57,6 +58,7 @@
   }
 
   function markInstalled({ persist = true } = {}) {
+    installStateRevision++;
     installedThisSession = true;
     relatedPwaInstalled = true;
     deferredInstallPrompt = null;
@@ -76,14 +78,17 @@
     if (typeof navigator.getInstalledRelatedApps !== 'function') {
       return false;
     }
+    const revision = installStateRevision;
     try {
       const apps = await navigator.getInstalledRelatedApps();
+      if (revision !== installStateRevision || deferredInstallPrompt) return relatedPwaInstalled;
       relatedPwaInstalled = Array.isArray(apps) && apps.some(app =>
         app?.platform === 'webapp'
         || String(app?.url || '').includes('manifest.webmanifest')
         || String(app?.id || '').includes('urovia.ru')
       );
       if (relatedPwaInstalled) saveInstalledHint();
+      else if (!installedThisSession && !isIOS()) clearInstalledHint();
       refreshInstallButton();
       return relatedPwaInstalled;
     } catch {
@@ -269,25 +274,6 @@
         return;
       }
 
-      // Prefer the current Chromium Web Install API on Android when available.
-      // It opens browser-controlled installation UI from this direct user gesture.
-      if (isAndroid() && supportsWebInstall()) {
-        try {
-          install.disabled = true;
-          install.classList.add('pwa-installing');
-          install.innerHTML =
-            '<span class="pwa-install-icon" aria-hidden="true">…</span>' +
-            '<span class="pwa-install-copy"><span>Открываем установку…</span><small>Подтвердите установку UROVIA</small></span>';
-          await navigator.install();
-          markInstalled({ persist: true });
-        } catch (error) {
-          refreshInstallButton();
-          // Cancellation is normal: leave the button available for another try.
-          if (error?.name !== 'AbortError') showInstallGuide();
-        }
-        return;
-      }
-
       if (deferredInstallPrompt) {
         // prompt() must be initiated from a direct user interaction.
         const prompt = deferredInstallPrompt;
@@ -313,6 +299,25 @@
         }
         return;
       }
+      // Use the Web Install API only when no native deferred prompt is available.
+      // It opens browser-controlled installation UI from this direct user gesture.
+      if (supportsWebInstall()) {
+        try {
+          install.disabled = true;
+          install.classList.add('pwa-installing');
+          install.innerHTML =
+            '<span class="pwa-install-icon" aria-hidden="true">…</span>' +
+            '<span class="pwa-install-copy"><span>Открываем установку…</span><small>Подтвердите установку UROVIA</small></span>';
+          await navigator.install();
+          markInstalled({ persist: true });
+        } catch (error) {
+          refreshInstallButton();
+          // Cancellation is normal: leave the button available for another try.
+          if (error?.name !== 'AbortError') showInstallGuide();
+        }
+        return;
+      }
+
       showInstallGuide();
     });
 
@@ -469,6 +474,7 @@
     if (isStandalone()) return;
     // A fresh native prompt is authoritative evidence that this browser
     // currently considers the PWA installable (for example after uninstall).
+    installStateRevision++;
     installedThisSession = false;
     relatedPwaInstalled = false;
     clearLegacyInstalledFlag();
@@ -505,7 +511,10 @@
     // Remove obsolete v1 persistence. The v2 hint is cleared automatically
     // when the browser exposes a fresh beforeinstallprompt after uninstall.
     clearLegacyInstalledFlag();
-    installedThisSession = readInstalledHint();
+    // A previous confirmation is merely a hint outside this running session.
+    // Chromium can verify installation; never let a stale flag block reinstall.
+    // iOS has only manual confirmation, as Safari cannot detect Home Screen installs.
+    installedThisSession = isIOS() && readInstalledHint();
     ensureUi();
     refreshInstallButton();
     // Release checks also work when Service Worker is unavailable.
@@ -514,7 +523,7 @@
       updateCheckTimer = window.setInterval(() => {if (!document.hidden) checkForUpdates().catch(() => {});},UPDATE_CHECK_INTERVAL_MS);
     }
     checkForReleaseUpdate().catch(() => {});
-    await detectInstalledPwa();
+    detectInstalledPwa().catch(() => {});
     if (!('serviceWorker' in navigator)) return;
     try {
       const reg = await navigator.serviceWorker.register('./sw.js');

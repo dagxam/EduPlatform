@@ -3914,10 +3914,10 @@ function exportJournalCsv() {
 
 function resultClosedByBrowser(item) {
   return Boolean(item?.closed_by_browser)
-    || ['page_hidden', 'page_closed', 'browser_closed', 'window_blur'].includes(String(item?.termination_reason || ''));
+    || ['page_hidden', 'page_closed', 'browser_closed', 'window_blur','fullscreen_exit'].includes(String(item?.termination_reason || ''));
 }
 
-function resultTerminationLabel(item){return ({page_hidden:'Вкладка была скрыта',page_closed:'Страница закрыта или перезагружена',browser_closed:'Прежняя отметка: браузер сообщил об уходе со страницы',window_blur:'Потеря фокуса окна (прежний режим)',connection_lost:'Длительное отсутствие связи',time_limit:'Время выполнения истекло',window_closed:'Ученик подтвердил завершение',paper:'Бумажная работа'})[String(item?.termination_reason||'')]||'';}
+function resultTerminationLabel(item){return ({page_hidden:'Вкладка была скрыта',page_closed:'Страница закрыта или перезагружена',browser_closed:'Прежняя отметка: браузер сообщил об уходе со страницы',window_blur:'Потеря фокуса окна',fullscreen_exit:'Выход из полноэкранного режима',connection_lost:'Длительное отсутствие связи',time_limit:'Время выполнения истекло',window_closed:'Ученик подтвердил завершение',paper:'Бумажная работа'})[String(item?.termination_reason||'')]||'';}
 function resultBrowserCloseBadge(item) {
   const label=resultTerminationLabel(item)||'Завершение при уходе со страницы';
   return '<span class="result-close-badge" title="'+escapeHtml(label)+'" aria-label="'+escapeHtml(label)+'">' +
@@ -8851,12 +8851,12 @@ async function startRealStudentAssignment(assignmentId) {
           warning.className = 'strict-lock-overlay';
           warning.textContent = reason === 'blur'
             ? 'Окно теста потеряло фокус. Тест завершён — учитываются только ответы, отмеченные до этого момента.'
-            : 'Вкладка была скрыта. Тест завершён — учитываются только ответы, отмеченные до этого момента.';
+            : reason === 'fullscreen' ? 'Полноэкранный режим завершён. Тест закрыт — учтены отмеченные ответы.' : 'Вкладка была скрыта или закрыта. Тест завершён — учитываются только отмеченные ответы.';
           content.prepend(warning);
         }
       },
       onHidden: reason => {
-        sendActiveAttemptCloseBeacon(reason === 'pagehide' ? 'page_closed' : reason === 'blur' ? 'window_blur' : 'page_hidden');
+        sendActiveAttemptCloseBeacon(reason === 'pagehide' ? 'page_closed' : reason === 'blur' ? 'window_blur' : reason === 'fullscreen' ? 'fullscreen_exit' : 'page_hidden');
       },
       onTerminated: (result, reason) => {
         const finalReason = reason || result?.termination_reason || '';
@@ -8865,7 +8865,7 @@ async function startRealStudentAssignment(assignmentId) {
           : finalReason === 'page_hidden'
             ? 'Вкладка была скрыта. Тест завершён автоматически; учтены ответы, отмеченные до этого момента.'
             : finalReason === 'window_blur'
-              ? 'Окно теста потеряло фокус. Переключение на другое окно Android засчитано как уход из теста.'
+              ? 'Окно теста потеряло фокус. Работа завершена; учтены сохранённые ответы.'
               : finalReason==='connection_lost'?'Связь с устройством долго отсутствовала. Учтены сохранённые ответы.':finalReason==='page_closed'?'Страница теста была закрыта или перезагружена. Учтены сохранённые ответы.':'Попытка завершена системой контроля.';
         renderRealAttemptResult(result || {}, note);
       }

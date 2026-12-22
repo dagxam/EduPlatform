@@ -212,9 +212,9 @@
                   <label>Режим контроля
                     <select name="focus_policy" id="subjectImportFocus">
                       <option value="allow">Обычный</option>
-                      <option value="strict">Строгий — уход дополнительно фиксируется как нарушение</option>
+                      <option value="strict">Строгий — тест завершается при уходе из окна</option>
                     </select>
-                    <small>Важно: при любом режиме скрытие вкладки, сворачивание браузера или переход в другое приложение завершает тест с уже отмеченными ответами.</small>
+                    <small>Строгий режим завершает тест при скрытии вкладки, сворачивании или выходе из полноэкранного режима; обычный разрешает работу в фоне.</small>
                   </label>
                   <div class="form-error hidden" id="subjectImportError"></div>
                   <div class="import-result hidden" id="subjectImportResult"></div>
@@ -1391,11 +1391,11 @@
         <label>Режим контроля
           <select name="focus_policy" id="focusPolicy">
             <option value="allow">Обычный</option>
-            <option value="strict">Строгий — уход дополнительно фиксируется как нарушение</option>
+            <option value="strict">Строгий — тест завершается при уходе из окна</option>
           </select>
-          <small class="field-help">Скрытие вкладки, сворачивание браузера, переход в другое приложение или потеря фокуса при работе в нескольких окнах Android завершают тест. Учитываются ответы, отмеченные до этого момента.</small>
+          <small class="field-help">В строгом режиме скрытие окна, выход из полноэкранного режима и устойчивая потеря фокуса завершают тест. Обычный режим допускает работу в фоне; закрытие страницы завершает попытку.</small>
         </label>
-        <div class="strict-warning hidden" id="strictWarning"><b>Строгий контроль</b><span>Уход со страницы дополнительно фиксируется как нарушение. Переключение на другое окно Android, вкладку или приложение также считается уходом из теста.</span></div>
+        <div class="strict-warning hidden" id="strictWarning"><b>Строгий контроль</b><span>Уход из активного окна фиксируется как нарушение. Потеря фокуса при переключении в другое окно контролируется, если браузер сообщает об этом; клавиатура и системные окна могут не отличаться от смены фокуса.</span></div>
 
         <div class="form-error hidden" id="taskFormError"></div>
         <button class="primary-btn full" type="submit">Создать черновик</button>
@@ -1729,9 +1729,9 @@
         <label>Режим контроля
           <select id="duplicateAssignmentFocusPolicy" name="focus_policy">
             <option value="allow">Обычный</option>
-            <option value="strict">Строгий — уход дополнительно фиксируется как нарушение</option>
+            <option value="strict">Строгий — тест завершается при уходе из окна</option>
           </select>
-          <small class="field-help">В любом режиме скрытие вкладки завершает тест с уже отмеченными ответами.</small>
+          <small class="field-help">Строгий режим завершает тест при скрытии вкладки; обычный допускает временную работу в фоне.</small>
         </label>
 
         <div class="duplicate-copy-summary" id="duplicateCopySummary"></div>
@@ -1910,9 +1910,9 @@
     </div>
   </div>
 
-  <script src="attempt-security.js?v=52"></script>
-  <script src="app.js?v=119"></script>
+  <script src="attempt-security.js?v=53"></script>
+  <script src="app.js?v=120"></script>
   <script src="question-builder.js?v=50"></script>
-  <script src="pwa.js?v=57"></script>
+  <script src="pwa.js?v=58"></script>
 </body>
 </html>
