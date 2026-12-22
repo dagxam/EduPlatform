@@ -3404,8 +3404,12 @@ function resultGradeFromPercent(percent) {
   return '2';
 }
 
+function formatResultPercent(percent) {
+  return Number(percent || 0).toLocaleString('ru-RU', {maximumFractionDigits:2});
+}
+
 function resultPercentClass(percent) {
-  const value = Math.max(0, Math.min(100, Math.round(Number(percent || 0))));
+  const value = Math.max(0, Math.min(100, Number(percent || 0)));
   if (value < currentGradeScale.grade_3_min) return 'result-percent-low';
   if (value < currentGradeScale.grade_4_min) return 'result-percent-warn';
   if (value < currentGradeScale.grade_5_min) return 'result-percent-mid';
@@ -3590,9 +3594,9 @@ function renderJournal() {
       return `<td class="journal-result-cell">
         <button class="journal-grade-cell ${resultGradeClass(grade)}" type="button"
           data-journal-review="${Number(cell.attempt_id)}"
-          title="${escapeHtml(journalFormatNumber(cell.score,2))} / ${escapeHtml(journalFormatNumber(cell.max_score,2))} балл. · ${Math.round(Number(cell.percent || 0))}% · ${escapeHtml((cell.source==='paper'?'Проверено: ':'Выполнено: ')+resultDateTime(cell.performed_at||cell.submitted_at))}">
+          title="${escapeHtml(journalFormatNumber(cell.score,2))} / ${escapeHtml(journalFormatNumber(cell.max_score,2))} балл. · ${formatResultPercent(cell.percent)}% · ${escapeHtml((cell.source==='paper'?'Проверено: ':'Выполнено: ')+resultDateTime(cell.performed_at||cell.submitted_at))}">
           <strong>${escapeHtml(grade)}</strong>
-          <small>${Math.round(Number(cell.percent || 0))}%</small><small>${escapeHtml(journalShortDate(cell.performed_at||cell.submitted_at))}</small>
+          <small>${formatResultPercent(cell.percent)}%</small><small>${escapeHtml(journalShortDate(cell.performed_at||cell.submitted_at))}</small>
           <span class="journal-cell-flags">${flags}</span>
         </button>
       </td>`;
@@ -3632,7 +3636,7 @@ function renderJournal() {
       }
 
       const grade = String(cell.grade || resultGradeFromPercent(cell.percent));
-      const percent = Math.round(Number(cell.percent || 0));
+      const percent = formatResultPercent(cell.percent);
       const browserMarker = cell.closed_by_browser
         ? '<span class="journal-mobile-browser-marker" title="Закрытие или скрытие браузера" aria-label="Закрытие браузера"></span>'
         : '';
@@ -4219,7 +4223,7 @@ async function openAttemptReview(attemptId) {
           ${adjusted}
         </div>
         <div class="attempt-review-scoreboard">
-          <div><span>Результат</span><strong>${Math.round(Number(attempt.percent || 0))}%</strong></div>
+          <div><span>Результат</span><strong>${formatResultPercent(attempt.percent)}%</strong></div>
           <div><span>Баллы</span><strong>${Number(attempt.score || 0).toLocaleString('ru-RU')} / ${Number(attempt.max_score || 0).toLocaleString('ru-RU')}</strong></div>
           <div><span>Оценка</span><strong class="grade ${resultGradeClass(attempt.grade)}">${escapeHtml(attempt.grade || '—')}</strong></div>
           <div><span>Правильно</span><strong>${Number(summary.correct || 0)} / ${Number(summary.total || questions.length)}</strong></div>
@@ -4602,12 +4606,12 @@ function openResultEditor(attemptId) {
   document.getElementById('resultAutoScore').textContent =
     Number(auto.score || 0).toLocaleString('ru-RU') + ' / ' + Number(auto.max_score || 0).toLocaleString('ru-RU');
   document.getElementById('resultAutoGrade').textContent =
-    Math.round(Number(auto.percent || 0)) + '% · оценка ' + (auto.grade || '—');
+    formatResultPercent(auto.percent) + '% · оценка ' + (auto.grade || '—');
 
   document.getElementById('resultPublishedScore').textContent =
     Number(published.score || 0).toLocaleString('ru-RU') + ' / ' + Number(published.max_score || 0).toLocaleString('ru-RU');
   document.getElementById('resultPublishedGrade').textContent =
-    Math.round(Number(published.percent || 0)) + '% · оценка ' + (published.grade || '—');
+    formatResultPercent(published.percent) + '% · оценка ' + (published.grade || '—');
 
   document.getElementById('resultRevision').textContent = String(Number(published.revision || 0));
   document.getElementById('resultPublishedAt').textContent = published.published_override
@@ -4618,6 +4622,7 @@ function openResultEditor(attemptId) {
   score.max = String(Number(auto.max_score || 0));
   score.value = String(Number(edit.score ?? auto.score ?? 0));
   document.getElementById('resultEditGrade').value = String(edit.grade ?? published.grade ?? auto.grade ?? resultGradeFromPercent(Number(edit.percent ?? auto.percent ?? 0)));
+  resultGradeManuallySelected = Boolean((item.has_unpublished_draft || published.published_override) && String(document.getElementById('resultEditGrade').value) !== resultGradeFromPercent(Number(edit.percent ?? auto.percent ?? 0)));
   document.getElementById('resultEditComment').value = String(
     item.has_unpublished_draft && draft ? (draft.comment || '') : (published.comment || '')
   );
@@ -4634,12 +4639,13 @@ function openResultEditor(attemptId) {
   openModal(resultEditModal);
 }
 
-function updateResultEditorPercent() {
+function updateResultEditorPercent(recomputeGrade = false) {
   if (!activeResultEdit) return;
   const max = Number(activeResultEdit.automatic?.max_score || 0);
   const score = Number(document.getElementById('resultEditScore')?.value || 0);
   const percent = max > 0 ? Math.max(0, Math.min(100, (score / max) * 100)) : 0;
   const roundedPercent = Math.round(percent * 100) / 100;
+  if (recomputeGrade && !resultGradeManuallySelected) document.getElementById('resultEditGrade').value = resultGradeFromPercent(roundedPercent);
   const node = document.getElementById('resultCalculatedPercent');
   if (node) node.textContent = 'Процент: ' + roundedPercent + '% · оценку можно изменить вручную';
 }
@@ -4763,7 +4769,7 @@ async function loadStudentResults() {
           <td>${escapeHtml(item.subject_name || '—')}</td>
           <td><b>${escapeHtml(item.assignment_title)}</b>${item.termination_reason === 'paper' ? '<small class="results-cell-sub">Бумажный тест</small>' : ''}${item.adjusted ? '<small class="results-cell-sub">Оценка скорректирована учителем</small>' : ''}</td>
           <td>${Number(item.score || 0).toLocaleString('ru-RU')} / ${Number(item.max_score || 0).toLocaleString('ru-RU')}</td>
-          <td><b>${Math.round(Number(item.percent || 0))}%</b></td>
+          <td><b>${formatResultPercent(item.percent)}%</b></td>
           <td><span class="result-grade-wrap"><span class="grade ${resultGradeClass(item.grade)}">${escapeHtml(item.grade || '—')}</span>${resultClosedByBrowser(item) ? resultBrowserCloseBadge(item) : item.termination_reason==='connection_lost' ? '<span title="Длительное отсутствие связи">Связь</span>' : ''}</span></td>
           <td>${item.comment ? '<span class="student-result-comment">' + escapeHtml(item.comment) + '</span>' : '—'}</td>
         </tr>`).join('') : '<tr><td colspan="7"><div class="history-empty"><b>Оценок пока нет</b><span>После выполнения задания результат появится здесь.</span></div></td></tr>';
@@ -4771,7 +4777,7 @@ async function loadStudentResults() {
 
     if (cards) {
       cards.innerHTML = items.length ? items.map(item => {
-        const percent = Math.round(Number(item.percent || 0));
+        const percent = Number(item.percent || 0);
         const score = Number(item.score || 0).toLocaleString('ru-RU');
         const maxScore = Number(item.max_score || 0).toLocaleString('ru-RU');
         return `
@@ -4786,7 +4792,7 @@ async function loadStudentResults() {
               <span class="student-result-grade-wrap"><span class="student-result-grade grade ${resultGradeClass(item.grade)}">${escapeHtml(item.grade || '—')}</span>${resultClosedByBrowser(item) ? resultBrowserCloseBadge(item) : item.termination_reason==='connection_lost' ? '<span title="Длительное отсутствие связи">Связь</span>' : ''}</span>
             </div>
             <div class="student-result-metrics">
-              <div><span>Результат</span><strong>${percent}%</strong></div>
+              <div><span>Результат</span><strong>${formatResultPercent(percent)}%</strong></div>
               <div><span>Баллы</span><strong>${score} / ${maxScore}</strong></div>
               <div><span>Версия</span><strong>${item.adjusted ? 'Исправлена' : 'Автоматическая'}</strong></div>
             </div>
@@ -4801,7 +4807,7 @@ async function loadStudentResults() {
     if (recent) {
       recent.innerHTML = items.length ? items.slice(0, 4).map(item => `
         <div class="grade-row">
-          <div><strong>${escapeHtml(item.subject_name || 'Без предмета')}</strong><span>${escapeHtml(item.assignment_title)} · ${Math.round(Number(item.percent || 0))}%</span></div>
+          <div><strong>${escapeHtml(item.subject_name || 'Без предмета')}</strong><span>${escapeHtml(item.assignment_title)} · ${formatResultPercent(item.percent)}%</span></div>
           <span class="result-grade-wrap"><span class="grade ${resultGradeClass(item.grade)}">${escapeHtml(item.grade || '—')}</span>${resultClosedByBrowser(item) ? resultBrowserCloseBadge(item) : item.termination_reason==='connection_lost' ? '<span title="Длительное отсутствие связи">Связь</span>' : ''}</span>
         </div>`).join('') : '<div class="dashboard-empty"><span>Выполненных работ пока нет.</span></div>';
     }
@@ -4814,7 +4820,7 @@ async function loadStudentResults() {
         const percent = Math.max(0, Math.min(100, Math.round(Number(row.average_percent || 0))));
         return `
           <article class="student-progress-card">
-            <div><b>${escapeHtml(row.subject_name || 'Предмет')}</b><strong>${percent}%</strong></div>
+            <div><b>${escapeHtml(row.subject_name || 'Предмет')}</b><strong>${formatResultPercent(percent)}%</strong></div>
             <div class="student-progress-track"><span style="width:${percent}%"></span></div>
             <small>${Number(row.works_count || 0)} выполненных работ</small>
           </article>`;
@@ -5014,13 +5020,15 @@ document.getElementById('journalClassResetBtn')?.addEventListener('click', () =>
   resetJournalClassAssignment().catch(() => {});
 });
 document.getElementById('exportJournalBtn')?.addEventListener('click', exportJournalCsv);
-document.getElementById('resultEditScore')?.addEventListener('input', updateResultEditorPercent);
+document.getElementById('resultEditScore')?.addEventListener('input', () => updateResultEditorPercent(true));
+document.getElementById('resultEditGrade')?.addEventListener('change', () => { resultGradeManuallySelected = true; });
 document.getElementById('resultResetAutoBtn')?.addEventListener('click', () => {
   if (!activeResultEdit) return;
   document.getElementById('resultEditScore').value = String(Number(activeResultEdit.automatic?.score || 0));
   document.getElementById('resultEditGrade').value = String(activeResultEdit.automatic?.grade || resultGradeFromPercent(Number(activeResultEdit.automatic?.percent || 0)));
   document.getElementById('resultEditComment').value = '';
-  updateResultEditorPercent();
+  resultGradeManuallySelected = false;
+  updateResultEditorPercent(true);
 });
 document.getElementById('resultEditForm')?.addEventListener('submit', async event => {
   event.preventDefault();
@@ -5861,6 +5869,7 @@ let assignmentsCache = [];
 let resultsCache = [];
 let journalDataCache = null;
 let activeResultEdit = null;
+let resultGradeManuallySelected = false;
 let assignmentWorkflowContext = { review_required: false, can_manage: false };
 let teacherOptionsCache = [];
 let selectedSubjectId = null;
@@ -7332,7 +7341,7 @@ function submitQuiz(e) {
     <div class="result-card">
       <span class="section-kicker">Работа завершена</span>
       <h2>Твой результат</h2>
-      <div class="result-circle" style="--score:${percent}%"><strong>${percent}%</strong></div>
+      <div class="result-circle" style="--score:${percent}%"><strong>${formatResultPercent(percent)}%</strong></div>
       <p>Правильных ответов: <b>${correct} из ${quiz.length}</b></p>
       <div class="result-grade">${grade}</div>
       <p>Оценка по текущей шкале</p>
@@ -8328,7 +8337,7 @@ function renderStudentAssignmentCards(target, rows) {
     const state = activeAttempt
       ? 'В процессе'
       : exhausted
-        ? `Завершено${item.last_percent !== null ? ' · ' + Math.round(Number(item.last_percent)) + '%' : ''}`
+        ? `Завершено${item.last_percent !== null ? ' · ' + formatResultPercent(item.last_percent) + '%' : ''}`
         : `Попыток: ${completed}/${maxAttempts}`;
 
     return `
@@ -8729,7 +8738,7 @@ function renderRealAttemptResult(result, note = '') {
   quizModal.dataset.locked = '0';
   quizModal.querySelector('.modal-close')?.classList.remove('hidden');
 
-  const percent = Math.round(Number(result?.percent || 0));
+  const percent = Number(result?.percent || 0);
   const grade = result?.grade ?? '—';
   document.getElementById('quizContent').innerHTML = `
     <div class="result-card student-finish-result">
@@ -8737,7 +8746,7 @@ function renderRealAttemptResult(result, note = '') {
       <h2>Готово! Результат сохранён</h2>
       ${note ? `<p class="strict-result-note">${escapeHtml(note)}</p>` : ''}
       <div class="student-finish-hero">
-        <div class="result-circle" style="--score:${percent}%"><strong>${percent}%</strong></div>
+        <div class="result-circle" style="--score:${percent}%"><strong>${formatResultPercent(percent)}%</strong></div>
         <div class="student-finish-grade">
           <span>Оценка</span>
           <strong class="${resultGradeClass(grade)}">${escapeHtml(grade)}</strong>
@@ -9072,7 +9081,7 @@ function collectStaffTestAnswers() {
 }
 
 function renderStaffTestResult(result) {
-  const percent = Math.round(Number(result?.percent || 0));
+  const percent = Number(result?.percent || 0);
   const grade = result?.grade ?? '—';
   const needsReview = Boolean(result?.needs_review);
 
@@ -9086,7 +9095,7 @@ function renderStaffTestResult(result) {
       <div class="test-mode-banner compact">
         Этот результат не записан ученику, не создаёт попытку и не влияет на статистику школы.
       </div>
-      <div class="result-circle" style="--score:${percent}%"><strong>${percent}%</strong></div>
+      <div class="result-circle" style="--score:${percent}%"><strong>${formatResultPercent(percent)}%</strong></div>
       <p>Баллы: <b>${Number(result?.score || 0)} из ${Number(result?.max_score || 0)}</b></p>
       <div class="result-grade">${escapeHtml(grade)}</div>
       <p>${needsReview ? 'Есть ответы, которые в реальной работе потребуют ручной проверки учителем.' : 'Оценка рассчитана по той же шкале и правилам, что и у ученика.'}</p>
