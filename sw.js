@@ -1,4 +1,4 @@
-const CACHE = 'uvoria-v123';
+const CACHE = 'uvoria-v124';
 const RELEASE = 'dev';
 const RELEASE_CACHE = CACHE + '-' + RELEASE;
 const APP_SHELL = [

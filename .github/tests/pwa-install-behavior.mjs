@@ -6,7 +6,7 @@ const script = readFileSync('pwa.js', 'utf8');
 const LEGACY_KEY = 'urovia-pwa-installed-v1';
 const INSTALLED_HINT_KEY = 'urovia-pwa-installed-v2';
 
-function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false, webInstall = null, edge = false } = {}) {
+function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false, webInstall = null, edge = false, customUa = null, platform = null, uaDataPlatform = null, touchPoints = null, coarse = false } = {}) {
   const entries = [];
   if (legacyInstalled) entries.push([LEGACY_KEY, '1']);
   if (installedHint) entries.push([INSTALLED_HINT_KEY, '1']);
@@ -35,8 +35,8 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     }
     setAttribute() {}
     addEventListener(type, callback) { this.listeners.set(type, callback); }
-    append() {}
-    replaceChildren() {}
+    append(...items) { this.textContent += items.map(item => typeof item === 'string' ? item : item.textContent).join(' '); }
+    replaceChildren() { this.textContent = ''; }
     focus() {}
     async click() {
       const fn = this.listeners.get('click');
@@ -69,16 +69,17 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
 
   const window = {
     navigator: {
-      userAgent: ios
+      userAgent: customUa || (ios
         ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
         : (android
           ? 'Mozilla/5.0 (Linux; Android 15; Tablet) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36'
           : (yandex
             ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 YaBrowser/26.10.0.0'
-            : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36' + (edge ? ' Edg/140.0' : ''))),
+            : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36' + (edge ? ' Edg/140.0' : '')))),
       ...(webInstall ? {install: webInstall} : {}),
-      platform: ios ? 'iPhone' : 'Win32',
-      maxTouchPoints: ios ? 5 : 0,
+      platform: platform || (ios ? 'iPhone' : 'Win32'),
+      ...(uaDataPlatform ? {userAgentData: {platform: uaDataPlatform}} : {}),
+      maxTouchPoints: touchPoints ?? (ios ? 5 : 0),
       standalone: standalone && ios,
       async getInstalledRelatedApps() {
         return relatedInstalled
@@ -87,7 +88,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
       }
     },
     matchMedia: query => ({
-      matches: standalone && query === '(display-mode: standalone)',
+      matches: (standalone && query === '(display-mode: standalone)') || (coarse && /pointer: coarse/.test(query)),
       addEventListener() {}
     }),
     localStorage: {
@@ -282,6 +283,51 @@ for (const options of [{ android: true }, { edge: true }, {}]) {
   const h = harness({ios: true, webInstall: async () => {calls++;}});
   await h.node('pwaInstallButton').click();
   assert.equal(calls, 0);
-  assert.match(h.node('pwaGuideSteps').textContent || h.node('pwaGuideDescription').textContent, /Safari/);
+  assert.match(h.node('pwaGuideDescription').textContent, /Safari/);
+  assert.match(h.node('pwaGuideSteps').textContent, /Поделиться/);
 }
+
+// Android desktop mode hides platform. Browser-specific signals or neutral touchscreen guidance.
+const linuxDesktopUa = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36';
+for (const [options, title, part] of [
+  [{customUa: linuxDesktopUa + ' MiuiBrowser/17.0', platform: 'Linux x86_64', uaDataPlatform: 'Linux', touchPoints: 5, coarse: true}, 'UROVIA на Android', 'Добавить на главный экран'],
+  [{customUa: linuxDesktopUa, platform: 'Linux x86_64', uaDataPlatform: 'Android', touchPoints: 5}, 'UROVIA на Android', 'Добавить на главный экран'],
+  [{customUa: linuxDesktopUa, platform: 'Linux x86_64', uaDataPlatform: 'Linux', touchPoints: 5, coarse: true}, 'Установка UROVIA', 'Добавить на главный экран'],
+  [{customUa: linuxDesktopUa + ' YaBrowser/26.0', platform: 'Linux x86_64', coarse: true}, 'Установка UROVIA', 'Добавить на домашний экран'],
+  [{customUa: linuxDesktopUa + ' YaBrowser/26.0', uaDataPlatform: 'Android', touchPoints: 5}, 'UROVIA на Android', 'Добавить на домашний экран'],
+  [{customUa: linuxDesktopUa + ' SamsungBrowser/26.0', platform: 'Linux x86_64', touchPoints: 5}, 'UROVIA на Android', 'Добавить на главный экран'],
+  [{edge: true, uaDataPlatform: 'Windows', touchPoints: 10}, 'Установка UROVIA', 'На Windows'],
+  [{edge: true, uaDataPlatform: 'Windows'}, 'UROVIA на компьютере', 'edge://apps'],
+  [{yandex: true, uaDataPlatform: 'Windows'}, 'UROVIA в Яндекс Браузере', 'Установить как приложение'],
+  [{customUa:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15',platform:'MacIntel',touchPoints:5,coarse:true}, 'UROVIA на iPhone и iPad', 'Поделиться']
+]) {
+  const h = harness(options);
+  await h.node('pwaInstallButton').click();
+  assert.equal(h.node('pwaGuideTitle').textContent, title);
+  assert(h.node('pwaGuideSteps').textContent.includes(part), part);
+}
+// Verified desktop fallback paths and desktop-only shortcut instructions.
+for (const [options, title, part] of [
+  [{edge:true,uaDataPlatform:'Windows'}, 'UROVIA на компьютере', 'edge://apps'],
+  [{uaDataPlatform:'Windows'}, 'UROVIA на компьютере', 'chrome://apps'],
+  [{customUa:'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0',platform:'Win32'}, 'UROVIA в Firefox', 'значок веб-приложения'],
+  [{customUa:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 OPR/119.0',platform:'Win32'}, 'UROVIA в Opera', '«Создать» → «Ярлык»'],
+  [{yandex:true}, 'UROVIA в Яндекс Браузере', 'Добавить ярлык']
+]) {
+  const h=harness(options);
+  assert.equal(h.hidden(),false,'uninstalled desktop receives install CTA');
+  await h.node('pwaInstallButton').click();
+  assert.equal(h.node('pwaGuideTitle').textContent,title);
+  assert(h.node('pwaGuideSteps').textContent.includes(part),part);
+}
+// Even browser-specific guidance must not intercept a real native install event.
+for (const customUa of [linuxDesktopUa + ' MiuiBrowser/17.0', linuxDesktopUa + ' YaBrowser/26.0',linuxDesktopUa + ' SamsungBrowser/26.0']) {
+  const h = harness({customUa, touchPoints:5, coarse:true});
+  let prompted=false;
+  h.emit('beforeinstallprompt',{preventDefault(){},prompt:async()=>{prompted=true;},userChoice:Promise.resolve({outcome:'accepted'})});
+  await h.node('pwaInstallButton').click();
+  assert(prompted);
+  assert(h.hidden());
+}
+
 console.log('PWA installation behavior OK: Android native install, iOS instructions, persistent installed state and reinstall');
