@@ -36,6 +36,16 @@ function attempt_for_student(PDO $pdo, int $attemptId, int $studentId, bool $clo
         ], 409);
     }
 
+    if (!$closing && attempt_exit_reason($pdo,$attempt,0)!==null && !attempt_time_expired($attempt)) {
+        // A terminal signal disables every subsequent student read/write immediately.
+        // Leave a bounded window only for close.php to persist its final snapshot,
+        // preventing a late autosave or heartbeat from prematurely grading the attempt.
+        $reason=attempt_exit_reason($pdo,$attempt);
+        if ($reason===null) json_response(['ok'=>false,'error'=>'Попытка завершается. Продолжение невозможно.','code'=>'ATTEMPT_CLOSING'],409);
+        finalize_attempt($pdo,(int)$attempt['id'],$reason,null,null,true);
+        $stmt->execute(['attempt_id'=>$attemptId,'student_id'=>$studentId]);
+        $attempt=$stmt->fetch() ?: $attempt;
+    }
     // Before any student endpoint can refresh last_seen or return questions,
     // retire a disconnected or expired attempt, even if close never arrived.
     if (attempt_time_expired($attempt) || attempt_is_stale($attempt, attempt_disconnect_grace($attempt)) || (!$closing && attempt_hidden_expired($pdo,$attempt))) {
@@ -87,14 +97,29 @@ function attempt_is_stale(array $attempt, int $staleSeconds = 120): bool
     return (time() - $timestamp) > max(60, $staleSeconds);
 }
 
-function attempt_hidden_expired(PDO $pdo, array $attempt): bool
+function attempt_exit_reason(PDO $pdo, array $attempt, int $terminalGrace=8): ?string
 {
-    if (($attempt['status'] ?? '') !== 'in_progress' || ($attempt['focus_policy'] ?? 'allow') !== 'strict') return false;
+    if (($attempt['status'] ?? '') !== 'in_progress' || ($attempt['focus_policy'] ?? 'allow') !== 'strict') return null;
+    // Explicit terminal signals are sticky. A returning visible/focus event cannot reopen the attempt.
+    $stmt=$pdo->prepare("SELECT event_type,created_at FROM attempt_security_events WHERE attempt_id=? AND event_type IN ('hidden_exit','blur_exit','fullscreen_exit','page_exit') ORDER BY id ASC LIMIT 1");
+    $stmt->execute([(int)$attempt['id']]);
+    $event=$stmt->fetch();
+    if ($event) {
+        if (strtotime($event['created_at'].' UTC')>time()-$terminalGrace) return null;
+        return match($event['event_type']) {
+            'blur_exit'=>'window_blur','fullscreen_exit'=>'fullscreen_exit','page_exit'=>'page_closed',default=>'page_hidden'
+        };
+    }
+    // Compatibility for already-open older clients with a reversible pending hidden notification.
     $stmt=$pdo->prepare("SELECT event_type,created_at FROM attempt_security_events WHERE attempt_id=? AND event_type IN ('hidden_pending','hidden','visible') ORDER BY id DESC LIMIT 1");
     $stmt->execute([(int)$attempt['id']]);
     $event=$stmt->fetch();
-    // Allow a short interval for the final form snapshot to arrive.
-    return $event && $event['event_type']!=='visible' && strtotime($event['created_at'].' UTC')<=time()-8;
+    return $event && $event['event_type']!=='visible' && strtotime($event['created_at'].' UTC')<=time()-8 ? 'page_hidden' : null;
+}
+
+function attempt_hidden_expired(PDO $pdo, array $attempt): bool
+{
+    return attempt_exit_reason($pdo,$attempt)!==null;
 }
 
 function attempt_disconnect_grace(array $attempt): int
@@ -145,10 +170,11 @@ function finalize_stale_attempts(
         $fresh['time_limit_minutes']=$row['time_limit_minutes'];
         $fresh['focus_policy']=$row['focus_policy'];
         $expired=attempt_time_expired($fresh);
-        $hidden=attempt_hidden_expired($pdo,$fresh);
+        $exitReason=attempt_exit_reason($pdo,$fresh);
+        $hidden=$exitReason!==null;
         if(!$expired&&!$hidden&&!attempt_is_stale($fresh,$grace))continue;
         $deadline=$expired?gmdate('Y-m-d H:i:s',attempt_activity_timestamp(['started_at'=>$fresh['started_at']])+((int)$fresh['time_limit_minutes']*60)):null;
-        $result=finalize_attempt($pdo,(int)$row['id'],$expired?'time_limit':($hidden?'page_hidden':'connection_lost'),$deadline,($expired||$hidden)?null:gmdate('Y-m-d H:i:s',time()-$grace),true);
+        $result=finalize_attempt($pdo,(int)$row['id'],$expired?'time_limit':($exitReason??'connection_lost'),$deadline,($expired||$hidden)?null:gmdate('Y-m-d H:i:s',time()-$grace),true);
         if(!empty($result['finalized_now']))$finalized++;
     }
 

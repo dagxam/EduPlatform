@@ -88,6 +88,18 @@ try {
             ], 409);
         }
 
+        $exitAttempt=$existing+['focus_policy'=>$assignment['focus_policy']];
+        if (attempt_exit_reason($pdo,$exitAttempt,0)!==null) {
+            $exitReason=attempt_exit_reason($pdo,$exitAttempt);
+            if ($exitReason===null) {
+                $pdo->rollBack();
+                json_response(['ok'=>false,'error'=>'Попытка завершается. Продолжение невозможно.','code'=>'ATTEMPT_CLOSING'],409);
+            }
+            $result=finalize_attempt($pdo,(int)$existing['id'],$exitReason,null,null,true);
+            unset($_SESSION['urovia_exam_page'][$assignmentId]);
+            $pdo->commit();
+            json_response(['ok'=>false,'error'=>'Предыдущая попытка завершена. Обновите список заданий.','code'=>'ATTEMPT_ALREADY_FINISHED','result'=>$result],409);
+        }
         $priorPage=(string)($_SESSION['urovia_exam_page'][$assignmentId]??'');
         if (($assignment['focus_policy']??'allow')==='strict' && $priorPage!=='' && $pageInstance!==$priorPage) {
             // The original document no longer owns this start request. Never reopen it.
