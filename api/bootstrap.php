@@ -2286,6 +2286,40 @@ function grade_from_percent_for_assignment(PDO $pdo, int $assignmentId, float $p
     return grade_from_percent_for_school($pdo, $schoolId > 0 ? $schoolId : null, $percent);
 }
 
+// Do not rewrite historical attempts when a school changes its grading scale.
+// Read automatic grades from the preserved percentage (or score/max if missing).
+// Existing explicitly published teacher overrides remain authoritative.
+function attempt_result_grade(PDO $pdo, array $row, bool $automaticOnly=false): string
+{
+    $published = !$automaticOnly && ($row['published_score'] ?? null)!==null;
+    $stored = (string)($published ? ($row['published_grade']??'') : ($row['grade']??''));
+    if ($published && in_array($stored,['2','3','4','5'],true)) return $stored;
+    $percent = $published ? ($row['published_percent']??null) : ($row['percent']??null);
+    $score = $published ? ($row['published_score']??null) : ($row['score']??null);
+    if ($percent===null && $score!==null && (float)($row['max_score']??0)>0) $percent=round((float)$score/(float)$row['max_score']*100,2);
+    if ($percent!==null && is_numeric($percent)) {
+        return !empty($row['assignment_id'])
+            ? grade_from_percent_for_assignment($pdo,(int)$row['assignment_id'],(float)$percent)
+            : grade_from_percent_for_school($pdo,isset($row['school_id'])?(int)$row['school_id']:null,(float)$percent);
+    }
+    return in_array($stored,['2','3','4','5'],true) ? $stored : '2';
+}
+
+// Equivalent SQL projection for aggregates using the normalized current school
+// scale; input alias is fixed internally, not request data.
+function attempt_result_grade_sql(array $scale, string $alias='at'): string
+{
+    if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D',$alias)) throw new InvalidArgumentException('Invalid alias');
+    $scale=normalize_grade_scale($scale);
+    $percent="COALESCE({$alias}.published_percent, {$alias}.percent, CASE WHEN {$alias}.max_score>0 THEN ROUND(COALESCE({$alias}.published_score,{$alias}.score)*100.0/{$alias}.max_score,2) ELSE NULL END)";
+    return "CASE WHEN {$alias}.published_score IS NOT NULL AND {$alias}.published_grade IN ('2','3','4','5') THEN {$alias}.published_grade
+        WHEN {$percent} >= {$scale['grade_5_min']} THEN 5
+        WHEN {$percent} >= {$scale['grade_4_min']} THEN 4
+        WHEN {$percent} >= {$scale['grade_3_min']} THEN 3
+        WHEN {$percent} IS NOT NULL THEN 2
+        WHEN {$alias}.grade IN ('2','3','4','5') THEN {$alias}.grade ELSE 2 END";
+}
+
 function find_user_by_identity(PDO $pdo, string $identity): ?array
 {
     $identity = trim($identity);
