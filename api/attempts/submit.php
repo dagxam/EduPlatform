@@ -21,15 +21,7 @@ if ($attempt['status'] !== 'in_progress') {
     json_response([
         'ok' => true,
         'already_submitted' => true,
-        'result' => [
-            'attempt_id' => (int)$attempt['id'],
-            'score' => (float)$attempt['score'],
-            'max_score' => (float)$attempt['max_score'],
-            'percent' => (float)$attempt['percent'],
-            'grade' => $attempt['grade'],
-            'status' => $attempt['status'],
-            'termination_reason' => $attempt['termination_reason'],
-        ],
+        'result' => stored_attempt_result($pdo,$attempt),
     ]);
 }
 
@@ -42,9 +34,9 @@ if ($expiredResult !== null) {
 // Persist one final snapshot of every answer from the visible form.
 // This prevents a fast submit from racing with individual autosave requests.
 $answersSnapshot = is_array($data['answers'] ?? null) ? $data['answers'] : [];
-$savedSnapshotAnswers = save_attempt_answers_snapshot($pdo, $attemptId, $answersSnapshot);
-
-$result = finalize_attempt($pdo, $attemptId, $finishReason);
+$completion = finalize_student_snapshot($pdo,$attempt,$answersSnapshot,$finishReason);
+$savedSnapshotAnswers = $completion['saved'];
+$result = $completion['result'];
 audit_event('attempt_submitted', 'attempt', $attemptId, [
     'reason' => $finishReason,
     'submitted_answers' => $savedSnapshotAnswers,

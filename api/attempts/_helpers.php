@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-function attempt_for_student(PDO $pdo, int $attemptId, int $studentId): array
+function attempt_for_student(PDO $pdo, int $attemptId, int $studentId, bool $closing = false): array
 {
     $stmt = $pdo->prepare(
         'SELECT a.*,
@@ -36,6 +36,13 @@ function attempt_for_student(PDO $pdo, int $attemptId, int $studentId): array
         ], 409);
     }
 
+    // Before any student endpoint can refresh last_seen or return questions,
+    // retire a disconnected or expired attempt, even if close never arrived.
+    if (attempt_time_expired($attempt) || attempt_is_stale($attempt, attempt_disconnect_grace($attempt)) || (!$closing && attempt_hidden_expired($pdo,$attempt))) {
+        finalize_stale_attempts($pdo, (int)$attempt['assignment_id'], $studentId);
+        $stmt->execute(['attempt_id'=>$attemptId, 'student_id'=>$studentId]);
+        $attempt = $stmt->fetch() ?: $attempt;
+    }
     return $attempt;
 }
 
@@ -58,7 +65,7 @@ function finalize_expired_attempt(PDO $pdo, array $attempt): ?array
 {
     if (!attempt_time_expired($attempt)) return null;
     $deadline=attempt_activity_timestamp(['started_at'=>$attempt['started_at']])+((int)$attempt['time_limit_minutes']*60);
-    return finalize_attempt($pdo, (int)$attempt['id'], 'time_limit', gmdate('Y-m-d H:i:s',$deadline));
+    return finalize_attempt($pdo, (int)$attempt['id'], 'time_limit', gmdate('Y-m-d H:i:s',$deadline), null, true);
 }
 
 function attempt_activity_timestamp(array $attempt): ?int
@@ -78,6 +85,21 @@ function attempt_is_stale(array $attempt, int $staleSeconds = 120): bool
     $timestamp = attempt_activity_timestamp($attempt);
     if ($timestamp === null) return false;
     return (time() - $timestamp) > max(60, $staleSeconds);
+}
+
+function attempt_hidden_expired(PDO $pdo, array $attempt): bool
+{
+    if (($attempt['status'] ?? '') !== 'in_progress' || ($attempt['focus_policy'] ?? 'allow') !== 'strict') return false;
+    $stmt=$pdo->prepare("SELECT event_type,created_at FROM attempt_security_events WHERE attempt_id=? AND event_type IN ('hidden_pending','hidden','visible') ORDER BY id DESC LIMIT 1");
+    $stmt->execute([(int)$attempt['id']]);
+    $event=$stmt->fetch();
+    // Allow a short interval for the final form snapshot to arrive.
+    return $event && $event['event_type']!=='visible' && strtotime($event['created_at'].' UTC')<=time()-8;
+}
+
+function attempt_disconnect_grace(array $attempt): int
+{
+    return ($attempt['focus_policy'] ?? 'allow') === 'strict' ? 120 : 600;
 }
 
 function finalize_stale_attempts(
@@ -116,15 +138,17 @@ function finalize_stale_attempts(
     $finalized = 0;
     foreach ($rows as $row) {
         // Unconfirmed disconnection is not cheating; allow reconnects in ordinary mode.
-        $grace=($row['focus_policy']??'allow')==='strict' ? max(600,$staleSeconds) : max(86400,$staleSeconds);
-        if(!attempt_time_expired($row)&&!attempt_is_stale($row,$grace))continue;
+        $grace=attempt_disconnect_grace($row);
+        if(!attempt_time_expired($row)&&!attempt_is_stale($row,$grace)&&!attempt_hidden_expired($pdo,$row))continue;
         $check=$pdo->prepare('SELECT id,status,started_at,last_seen_at FROM attempts WHERE id=?');$check->execute([(int)$row['id']]);$fresh=$check->fetch();
         if(!$fresh||$fresh['status']!=='in_progress')continue;
         $fresh['time_limit_minutes']=$row['time_limit_minutes'];
+        $fresh['focus_policy']=$row['focus_policy'];
         $expired=attempt_time_expired($fresh);
-        if(!$expired&&!attempt_is_stale($fresh,$grace))continue;
+        $hidden=attempt_hidden_expired($pdo,$fresh);
+        if(!$expired&&!$hidden&&!attempt_is_stale($fresh,$grace))continue;
         $deadline=$expired?gmdate('Y-m-d H:i:s',attempt_activity_timestamp(['started_at'=>$fresh['started_at']])+((int)$fresh['time_limit_minutes']*60)):null;
-        $result=finalize_attempt($pdo,(int)$row['id'],$expired?'time_limit':'connection_lost',$deadline,$expired?null:gmdate('Y-m-d H:i:s',time()-$grace),true);
+        $result=finalize_attempt($pdo,(int)$row['id'],$expired?'time_limit':($hidden?'page_hidden':'connection_lost'),$deadline,($expired||$hidden)?null:gmdate('Y-m-d H:i:s',time()-$grace),true);
         if(!empty($result['finalized_now']))$finalized++;
     }
 
@@ -331,7 +355,8 @@ function repair_missing_correct_options(PDO $pdo, int $questionId): array
         return $correctIds;
     }
 
-    $pdo->beginTransaction();
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) $pdo->beginTransaction();
     try {
         $reset = $pdo->prepare('UPDATE question_options SET is_correct = 0 WHERE question_id = :question_id');
         $reset->execute(['question_id' => $questionId]);
@@ -340,9 +365,10 @@ function repair_missing_correct_options(PDO $pdo, int $questionId): array
         foreach ($correctIds as $optionId) {
             $mark->execute(['id' => $optionId, 'question_id' => $questionId]);
         }
-        $pdo->commit();
+        if ($ownsTransaction) $pdo->commit();
     } catch (Throwable $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($ownsTransaction && $pdo->inTransaction()) $pdo->rollBack();
+        if (!$ownsTransaction) throw $e;
         return [];
     }
 
@@ -626,7 +652,8 @@ function save_attempt_answers_snapshot(PDO $pdo, int $attemptId, array $answersS
         )
     );
 
-    $pdo->beginTransaction();
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) $pdo->beginTransaction();
     try {
         foreach ($gradedRows as $questionId => $graded) {
             $upsert->execute([
@@ -641,9 +668,9 @@ function save_attempt_answers_snapshot(PDO $pdo, int $attemptId, array $answersS
 
         $pdo->prepare('UPDATE attempts SET last_seen_at = CURRENT_TIMESTAMP WHERE id = :id')
             ->execute(['id' => $attemptId]);
-        $pdo->commit();
+        if ($ownsTransaction) $pdo->commit();
     } catch (Throwable $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($ownsTransaction && $pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
 
@@ -736,7 +763,8 @@ function regrade_attempt_answers(PDO $pdo, int $attemptId): void
          WHERE id = :id'
     );
 
-    $pdo->beginTransaction();
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) $pdo->beginTransaction();
     try {
         foreach ($updates as $item) {
             $graded = $item['graded'];
@@ -747,9 +775,9 @@ function regrade_attempt_answers(PDO $pdo, int $attemptId): void
                 'id' => (int)$item['id'],
             ]);
         }
-        $pdo->commit();
+        if ($ownsTransaction) $pdo->commit();
     } catch (Throwable $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
+        if ($ownsTransaction && $pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
 }
@@ -815,8 +843,62 @@ function repair_zero_total_attempts(PDO $pdo, ?int $studentId = null, ?int $scho
     return $repaired;
 }
 
+// Use a parent-row write lock before reading or changing an attempt. The
+// no-op UPDATE also takes the SQLite write lock; on MySQL it locks the row.
+function attempt_write_transaction(PDO $pdo, int $attemptId, callable $work): array
+{
+    $owns = !$pdo->inTransaction();
+    if ($owns) $pdo->beginTransaction();
+    try {
+        $pdo->prepare('UPDATE attempts SET status=status WHERE id=?')->execute([$attemptId]);
+        $stmt = $pdo->prepare('SELECT * FROM attempts WHERE id=?');
+        $stmt->execute([$attemptId]);
+        $row = $stmt->fetch();
+        if (!$row) throw new RuntimeException('Попытка не найдена.');
+        $result = $work($row);
+        if ($owns) $pdo->commit();
+        return $result;
+    } catch (Throwable $error) {
+        if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+}
+
+function stored_attempt_result(PDO $pdo,array $row): array
+{
+    return ['finalized_now'=>false,'attempt_id'=>(int)$row['id'],
+        'score'=>(float)($row['published_score']??$row['score']),'max_score'=>(float)$row['max_score'],
+        'percent'=>(float)($row['published_percent']??$row['percent']),'grade'=>attempt_result_grade($pdo,$row),
+        'status'=>$row['status'],'termination_reason'=>$row['termination_reason']];
+}
+
+function finalize_student_snapshot(PDO $pdo, array $attempt, array $answers, string $reason): array
+{
+    return attempt_write_transaction($pdo, (int)$attempt['id'], function(array $fresh) use ($pdo,$attempt,$answers,$reason) {
+        if ($fresh['status'] !== 'in_progress') return ['result'=>stored_attempt_result($pdo,$fresh),'saved'=>0];
+        $fresh['time_limit_minutes'] = $attempt['time_limit_minutes'];
+        $expired = finalize_expired_attempt($pdo,$fresh);
+        if ($expired !== null) return ['result'=>$expired,'saved'=>0];
+        $saved = save_attempt_answers_snapshot($pdo,(int)$fresh['id'],$answers);
+        $result = finalize_attempt($pdo,(int)$fresh['id'],$reason,null,null,true);
+        return ['result'=>$result,'saved'=>$saved];
+    });
+}
+
 function finalize_attempt(PDO $pdo, int $attemptId, ?string $reason = null, ?string $finishedAt=null, ?string $staleCutoff=null, bool $onlyInProgress=false): array
 {
+    if ($onlyInProgress && !$pdo->inTransaction()) {
+        return attempt_write_transaction($pdo, $attemptId, fn(array $row) => finalize_attempt($pdo,$attemptId,$reason,$finishedAt,$staleCutoff,true));
+    }
+    if ($onlyInProgress) {
+        $stmt=$pdo->prepare('SELECT * FROM attempts WHERE id=?');
+        $stmt->execute([$attemptId]);
+        $fresh=$stmt->fetch();
+        if (!$fresh) return ['attempt_id'=>$attemptId,'finalized_now'=>false];
+        if ($fresh['status'] !== 'in_progress' || ($staleCutoff!==null && (string)($fresh['last_seen_at'] ?: $fresh['started_at']) >= $staleCutoff)) {
+            return stored_attempt_result($pdo,$fresh);
+        }
+    }
     // Never trust a stale score stored by an older grading implementation.
     // Recalculate every saved answer from its actual value before the total.
     regrade_attempt_answers($pdo, $attemptId);

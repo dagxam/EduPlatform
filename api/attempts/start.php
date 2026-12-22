@@ -10,6 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $user = require_user(['student']);
 $data = read_json_body();
 $assignmentId = (int)($data['assignment_id'] ?? 0);
+$pageInstance=substr((string)($data['page_instance']??''),0,100);
 if ($assignmentId < 1) {
     json_response(['ok' => false, 'error' => 'Не указано задание.'], 422);
 }
@@ -38,6 +39,7 @@ $stmt = $pdo->prepare(
       AND ast.student_id = :student_id_personal
      WHERE ass.id = :assignment_id
        AND ass.status = "published"
+       AND (ass.starts_at IS NULL OR ass.starts_at <= CURRENT_TIMESTAMP)
        AND ass.type <> "paper"
        AND (ac.assignment_id IS NOT NULL OR ast.assignment_id IS NOT NULL)
      LIMIT 1'
@@ -86,6 +88,15 @@ try {
             ], 409);
         }
 
+        $priorPage=(string)($_SESSION['urovia_exam_page'][$assignmentId]??'');
+        if (($assignment['focus_policy']??'allow')==='strict' && $priorPage!=='' && $pageInstance!==$priorPage) {
+            // The original document no longer owns this start request. Never reopen it.
+            $result=finalize_attempt($pdo,(int)$existing['id'],'page_closed',null,null,true);
+            unset($_SESSION['urovia_exam_page'][$assignmentId]);
+            $pdo->commit();
+            json_response(['ok'=>false,'error'=>'Предыдущая попытка завершена. Обновите список заданий.','code'=>'ATTEMPT_ALREADY_FINISHED','result'=>$result],409);
+        }
+        if ($pageInstance!=='') $_SESSION['urovia_exam_page'][$assignmentId]=$pageInstance;
         $pdo->prepare('UPDATE attempts SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?')->execute([(int)$existing['id']]);
         $pdo->commit();
         json_response([
@@ -140,6 +151,7 @@ try {
             : null,
     ]);
     $attemptId = (int)$pdo->lastInsertId();
+    if ($pageInstance!=='') $_SESSION['urovia_exam_page'][$assignmentId]=$pageInstance;
     $pdo->commit();
 } catch (Throwable $error) {
     if ($pdo->inTransaction()) {

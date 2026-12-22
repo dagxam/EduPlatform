@@ -33,7 +33,15 @@ if ($expiredResult !== null) {
     ], 409);
 }
 
-$graded = save_attempt_answer($pdo, $attemptId, $questionId, $data);
+$saved = attempt_write_transaction($pdo,$attemptId,function(array $fresh) use ($pdo,$attempt,$attemptId,$questionId,$data) {
+    if ($fresh['status'] !== 'in_progress') return ['finished'=>stored_attempt_result($pdo,$fresh)];
+    $fresh['time_limit_minutes']=$attempt['time_limit_minutes'];
+    $expired=finalize_expired_attempt($pdo,$fresh);
+    if ($expired!==null) return ['finished'=>$expired];
+    return ['graded'=>save_attempt_answer($pdo,$attemptId,$questionId,$data)];
+});
+if (isset($saved['finished'])) json_response(['ok'=>false,'terminated'=>true,'result'=>$saved['finished'],'error'=>'Эта работа уже завершена.'],409);
+$graded = $saved['graded'];
 json_response([
     'ok' => true,
     'saved' => true,
