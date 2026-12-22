@@ -330,7 +330,7 @@ json_response([
         'submitted_at' => $attempt['submitted_at'] ?? null,
         'status' => (string)$attempt['status'],
         'termination_reason' => (string)($attempt['termination_reason'] ?? ''),
-        'closed_by_browser' => in_array((string)($attempt['termination_reason'] ?? ''), ['page_hidden', 'page_closed', 'browser_closed', 'window_blur'], true),
+        'closed_by_browser' => in_array((string)($attempt['termination_reason'] ?? ''), ['page_hidden', 'page_closed', 'browser_closed', 'window_blur','fullscreen_exit'], true),
         'score' => $displayScore,
         'max_score' => $display['max_score'],
         'percent' => $displayPercent,
