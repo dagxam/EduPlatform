@@ -8,6 +8,7 @@ const AttemptSecurity = (() => {
   const FOCUS_LOSS_GRACE_MS = 5000;
   const HIDDEN_GRACE_MS = 5000;
   let hiddenHandled = false;
+  let hiddenSince = null;
 
   async function sendEvent(eventType, keepalive = false) {
     if (!state) return null;
@@ -40,9 +41,9 @@ const AttemptSecurity = (() => {
   }
 
   async function heartbeat() {
-    if (!state || document.hidden) return;
+    if (!state || document.hidden && isStrict()) return;
     const current=state;
-    if(current.locked)current.onHidden?.(current.lockReason||'hidden');
+    if(current.locked) { current.onHidden?.(current.lockReason||'hidden'); return; }
     try {
       const response = await fetch('./api/attempts/heartbeat.php', {
         method: 'POST',
@@ -92,6 +93,10 @@ const AttemptSecurity = (() => {
         return;
       }
 
+      if (hiddenSince === null) {
+        hiddenSince = Date.now();
+        sendEvent('hidden_pending', true).catch(() => {});
+      }
       if (hiddenTimer) window.clearTimeout(hiddenTimer);
       hiddenTimer = window.setTimeout(() => {
         hiddenTimer = null;
@@ -104,6 +109,9 @@ const AttemptSecurity = (() => {
 
     if (hiddenTimer) window.clearTimeout(hiddenTimer);
     hiddenTimer = null;
+    const away = hiddenSince === null ? 0 : Date.now() - hiddenSince;
+    hiddenSince = null;
+    if (away >= HIDDEN_GRACE_MS && isStrict()) { terminateForFocusLoss('hidden'); return; }
 
     if (state.locked) {
       state.onHidden?.(state.lockReason||'hidden');
@@ -145,7 +153,7 @@ const AttemptSecurity = (() => {
     else sendEvent('hidden', true).catch(() => {});
   }
 
-  function handleReconnect(){if(state&&!document.hidden){if(state.locked)state.onHidden?.(state.lockReason||'hidden');heartbeat();}}
+  function handleReconnect(){if(state&&!document.hidden){handleVisibility();}}
 
 
   function start({ attemptId, focusPolicy = 'allow', onLocked = null, onHidden = null, onTerminated = null }) {
@@ -181,6 +189,7 @@ const AttemptSecurity = (() => {
     heartbeatTimer = null;
     state = null;
     hiddenHandled = false;
+    hiddenSince = null;
   }
 
   function isLocked() {

@@ -8767,17 +8767,19 @@ function renderRealAttemptResult(result, note = '') {
   });
 }
 
+const studentExamPageInstance = globalThis.crypto?.randomUUID?.() || String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+let startingStudentAssignment = false;
 async function startRealStudentAssignment(assignmentId) {
   activeStaffPreview = null;
   const assignment = studentAssignmentsCache.find(item => Number(item.id) === Number(assignmentId));
-  if (!assignment) return;
-
+  if (!assignment || startingStudentAssignment) return;
+  startingStudentAssignment = true;
   try {
     const startResponse = await fetch('./api/attempts/start.php', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assignment_id: assignmentId })
+      body: JSON.stringify({ assignment_id: assignmentId, page_instance: studentExamPageInstance })
     });
     const startData = await startResponse.json();
     if (!startResponse.ok || startData.ok === false) throw new Error(startData.error || 'Не удалось начать работу.');
@@ -8891,6 +8893,8 @@ async function startRealStudentAssignment(assignmentId) {
     });
   } catch (error) {
     alert(error.message);
+  } finally {
+    startingStudentAssignment = false;
   }
 }
 
@@ -9057,7 +9061,7 @@ function sendActiveAttemptCloseBeacon(reason = 'page_closed') {
   return true;
 }
 
-// In normal mode pagehide only saves answers; never interpret it as confirmed browser closure.
+// Explicit page exit ends the attempt in either mode. A cached page is not a close.
 window.addEventListener('pagehide',event=>{
   if(event.persisted||!activeStudentAttempt?.id)return;
   if(String(activeStudentAttempt.focus_policy||'allow')!=='strict')sendActiveAttemptCloseBeacon('page_closed');
