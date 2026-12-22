@@ -113,6 +113,9 @@ def vendor_install(browser):
     for suffix in [' YaBrowser/26.0',' MiuiBrowser/17.0']:
         ctx=browser.new_context(viewport={'width':1024,'height':640},has_touch=True,is_mobile=True,service_workers='block',user_agent=base+suffix)
         ctx.route('**/*',fixture)
+        # This case covers menu-only browsers. New desktop Chromium versions
+        # also expose navigator.install even when we change the user agent.
+        ctx.add_init_script("Object.defineProperty(navigator,'install',{value:undefined})")
         page=ctx.new_page()
         page.route('**/api/auth/me.php',lambda r:r.fulfill(json={'authenticated':False}))
         page.goto('https://urovia.test/login.html')
@@ -127,7 +130,8 @@ def vendor_install(browser):
         # This desktop runner cannot verify that an Android app actually handles it.
         assert not action.is_visible(), 'Never suggest switching browsers as the primary action'
         page.get_by_text('На Redmi не появился значок?',exact=True).click()
-        assert 'создание ярлыков' in guide.inner_text()
+        guide.get_by_text('Если вы выбрали создание ярлыка',exact=False).wait_for(state='visible',timeout=4000)
+        assert 'разрешение на создание ярлыков' in guide.inner_text()
         page.get_by_text('Другой способ: через Chrome',exact=True).click()
         assert action.is_visible() and action.get_attribute('href').startswith('intent://urovia.ru/#Intent;scheme=https;package=com.android.chrome;')
         page.locator('#pwaGuideDone').tap()

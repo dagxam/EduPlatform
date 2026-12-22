@@ -87,10 +87,17 @@ if __name__ == '__main__':
         print('Desktop Chrome still installed after restart', flush=True)
         # Set the Chrome profile's real launch preference, not emulated CSS media.
         cdp.send('PWA.changeAppUserSettings', dict(manifestId=origin, displayMode='standalone'))
-        with ctx.expect_page() as launched:
-            target = cdp.send('PWA.launch', dict(manifestId=origin))
-        app = launched.value
-        assert ctx.new_cdp_session(app).send('Target.getTargetInfo')['targetInfo']['targetId'] == target['targetId']
+        # Chrome can create other pages before the app. Identify the launch
+        # by a unique in-scope URL instead of consuming the first page event.
+        launch_url = origin + '?pwa-test=launch'
+        target = cdp.send('PWA.launch', dict(manifestId=origin, url=launch_url))
+        print('Launched target', target, flush=True)
+        for _ in range(100):
+            app = next((tab for tab in ctx.pages if tab.url == launch_url), None)
+            if app:
+                break
+            page.wait_for_timeout(100)
+        assert app is not None, [(tab.url, tab.title()) for tab in ctx.pages]
         app.wait_for_load_state('domcontentloaded')
         print('App launch', app.url, app.evaluate('''() => ({
             standalone: matchMedia('(display-mode: standalone)').matches,
