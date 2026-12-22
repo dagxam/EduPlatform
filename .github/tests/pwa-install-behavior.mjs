@@ -6,7 +6,7 @@ const script = readFileSync('pwa.js', 'utf8');
 const LEGACY_KEY = 'urovia-pwa-installed-v1';
 const INSTALLED_HINT_KEY = 'urovia-pwa-installed-v2';
 
-function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false, webInstall = null, edge = false, customUa = null, platform = null, uaDataPlatform = null, brands = [], touchPoints = null, coarse = false } = {}) {
+function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false, webInstall = null, edge = false, customUa = null, platform = null, uaDataPlatform = null, brands = [], touchPoints = null, coarse = false, releasePayload = undefined } = {}) {
   const entries = [];
   if (legacyInstalled) entries.push([LEGACY_KEY, '1']);
   if (installedHint) entries.push([INSTALLED_HINT_KEY, '1']);
@@ -17,6 +17,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
   const docListeners = new Map();
   let displayChanged;
   let nextTimer = 1;
+  const downloads = [], metadataRequests = [];
 
   class FakeElement {
     constructor() {
@@ -43,7 +44,9 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     append(...items) { this.textContent += items.map(item => typeof item === 'string' ? item : item.textContent).join(' '); }
     replaceChildren() { this.textContent = ''; }
     focus() {}
+    remove() {}
     async click() {
+      if (this.download) downloads.push({url:this.href,name:this.download});
       const fn = this.listeners.get('click');
       if (fn && !this.disabled) await fn({ target: this });
     }
@@ -74,6 +77,10 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
 
   const window = {
     location: {origin: "https://urovia.ru"},
+    ...(releasePayload !== undefined ? {async fetch(path, options) {
+      metadataRequests.push({path, options});
+      return {ok:releasePayload!==null,url:"https://urovia.ru"+path,async json(){return releasePayload;}};
+    }} : {}),
     navigator: {
       userAgent: customUa || (ios
         ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
@@ -133,7 +140,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const expireTimers = () => {for (const [id,fn] of [...timers]) {if (timers.delete(id)) fn();}};
   return {
-    node, emit, hidden, store, settle, expireTimers, navigator: window.navigator,
+    node, emit, hidden, store, settle, expireTimers, navigator: window.navigator, downloads, metadataRequests,
     guideOpen: () => !node('pwaInstallGuide').classList.contains('hidden'),
     busy: () => node('pwaInstallButton')['aria-disabled'] === 'true',
     tap: () => node('pwaInstallButton').click(),
@@ -437,3 +444,57 @@ for (const options of [{android:true}, {edge:true}, {yandex:true}, {}]) {
   assert(!h.hidden() && !h.guideOpen());
 }
 console.log('PWA lifecycle OK: single gesture, cancellation, late results, actual identity, reopen and reinstall');
+
+// Android APK download is immediate and voluntary on Mi/Yandex. Metadata
+// supplied by a foreign origin, malformed identity, or missing release must
+// not initiate a request. Native PWA install continues on other browsers.
+const release = {package:'ru.urovia.app',version:'1.0.0',versionCode:1,
+  url:'/downloads/android/urovia-1.0.0.apk',bytes:123456,sha256:'a'.repeat(64)};
+for (const ua of [linuxDesktopUa+' MiuiBrowser/17.0',linuxDesktopUa+' YaBrowser/26.0',
+  'Mozilla/5.0 (Linux; Android 15; Tablet) YaBrowser/26.0']) {
+  const h=harness({customUa:ua,platform:'Linux x86_64',touchPoints:5,coarse:true,releasePayload:release});
+  await h.settle();
+  assert.equal(h.metadataRequests.length,1);
+  assert.equal(h.metadataRequests[0].options.cache,'no-store');
+  assert.equal(h.metadataRequests[0].options.credentials,'omit');
+  assert.equal(h.metadataRequests[0].options.redirect,'error');
+  assert.equal(h.downloads.length,0);
+  assert.match(h.node('pwaInstallLabel').textContent,/APK/);
+  let prompts=0;capture(h,()=>{prompts++;return dismissed;});
+  await h.tap();
+  assert.equal(prompts,0);
+  assert.equal(h.downloads.length,1);
+  assert.equal(h.downloads[0].url,release.url);
+  assert.equal(h.node('pwaApkChecksum').textContent,release.sha256);
+  assert(!h.hidden() && h.guideOpen(),'download must not claim installed');
+  await h.node('pwaApkAction').click();assert.equal(h.downloads.length,1);
+  h.emit('urovia:assessment-state',{detail:{active:true}});
+  await h.tap();assert.equal(h.downloads.length,1);
+  assert(h.hidden()&&!h.guideOpen());
+}
+for (const releasePayload of [null, {...release,url:'https://evil.test/shell.apk'}, {...release,package:'other'},
+  {...release,sha256:'0'}, {...release,bytes:0}, {...release,version:'../escape'}]) {
+  const h=harness({customUa:linuxDesktopUa+' MiuiBrowser/17.0',touchPoints:5,releasePayload});
+  await h.settle();await h.tap();
+  assert(h.guideOpen() && h.node('pwaApkOptions').classList.contains('hidden'));
+  assert.equal(h.downloads.length,0);
+}
+for (const options of [{ios:true},{yandex:true},{customUa:'Mozilla/5.0 (Linux; Android 15) UROVIAAndroid/1.0.0'}]) {
+  const h=harness({...options,releasePayload:release});
+  await h.settle();
+  assert.equal(h.metadataRequests.length,0);
+  if(options.customUa) assert(h.hidden());
+}
+{
+  const h=harness({android:true,releasePayload:release});
+  await h.settle();
+  let prompts=0;capture(h,()=>{prompts++;return dismissed;});
+  await h.tap();await h.settle();
+  assert.equal(prompts,1);assert.equal(h.downloads.length,0);
+  assert(h.guideOpen()&&!h.node('pwaApkOptions').classList.contains('hidden'));
+  h.navigator.userActivation={isActive:false};
+  await h.node('pwaApkAction').click();assert.equal(h.downloads.length,0);
+  h.navigator.userActivation.isActive=true;
+  await h.node('pwaApkAction').click();assert.equal(h.downloads.length,1);
+}
+console.log('Android APK: direct user gesture, strict metadata, download not install, native fallback and guard OK');

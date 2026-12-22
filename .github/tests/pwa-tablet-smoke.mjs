@@ -97,6 +97,7 @@ const cached = [];
 const removed = [];
 let offlineFailure = false;
 const self = {
+  location:{origin:'https://urovia.ru'},
   addEventListener(type, cb) { handlers[type] = cb; },
   clients: { claim() {} }
 };
@@ -110,11 +111,15 @@ const caches = {
   async keys() { return ['uvoria-v120-old', 'unrelated-cache']; },
   async delete(key) { removed.push(key); }
 };
-runInNewContext(sw, { self, caches });
+runInNewContext(sw, { self, caches, URL });
 function runWorker(type) {
   let work;
   handlers[type]({waitUntil(task) { work = task; }});
   return work;
+}
+for (const path of ['/downloads/android/release.json','/downloads/android/urovia-1.0.0.apk']) {
+  handlers.fetch({request:{method:'GET',url:'https://urovia.ru'+path,mode:'navigate'},
+    respondWith(){throw new Error('Android downloads must always bypass the worker')}});
 }
 await runWorker('install');
 assert(cached.includes('./offline.html') && cached.includes('./pwa.js') && cached.includes('./icons/icon-512.png?v=5'));
