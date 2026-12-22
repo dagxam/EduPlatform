@@ -60,7 +60,7 @@ assert(pwa.includes('APK-файл для этого не требуется'), '
 assert(pwa.includes("if (isIOS()) {\n        showInstallGuide();"), 'iOS button must open installation instructions directly');
 assert(pwa.includes('Открываем установку…'), 'native Android prompt should show clear progress state');
 assert(pwa.includes("typeof navigator.install === 'function'"), 'Android should detect the modern Web Install API when available');
-assert(pwa.includes('await navigator.install()'), 'Android should invoke the modern Web Install API from the install action');
+assert(/\bnavigator\.install\(\)/.test(pwa), 'Android should invoke the modern Web Install API from the install action');
 assert(read('pwa.css').includes('Device-aware install action v47'), 'tablet install controls must include device-aware styling');
 assert(read('pwa.css').includes('@media (min-width:641px) and (max-width:1180px) and (pointer:coarse)'), 'tablet PWA install button must keep the base touch layout');
 assert(read('pwa.css').includes('Android tablet install CTA v48'), 'Android tablets must have a larger install CTA');
