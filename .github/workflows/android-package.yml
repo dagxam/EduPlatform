@@ -3,6 +3,9 @@ on:
   pull_request:
     paths: ['android/**', 'downloads/android/**', '.github/workflows/android-package.yml']
   workflow_dispatch:
+concurrency:
+  group: urovia-android-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -45,10 +48,10 @@ jobs:
           if [ -f ../downloads/android/release.json ]; then APK="../$(jq -r '.url|ltrimstr("/")' ../downloads/android/release.json)"; else bash ./gradlew :app:assembleDebug; APK=app/build/outputs/apk/debug/app-debug.apk; fi
           adb install "$APK"; adb shell am start -W -n ru.urovia.app/.MainActivity
           for i in $(seq 1 35); do
-            if adb shell uiautomator dump >/dev/null 2>&1 && adb shell cat /sdcard/window.xml > "$RUNNER_TEMP/urovia-ui.xml" && grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml" && grep -Eiq 'UROVIA|Войти|Вход' "$RUNNER_TEMP/urovia-ui.xml"; then break; fi; sleep 2
+            if timeout 12s adb shell uiautomator dump /sdcard/urovia-window.xml >/dev/null 2>&1 && adb shell cat /sdcard/urovia-window.xml > "$RUNNER_TEMP/urovia-ui.xml" && grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml" && grep -Eq '(text|content-desc)="[^"]*(Войти|Вход в UROVIA|Обучение проще)' "$RUNNER_TEMP/urovia-ui.xml"; then break; fi; sleep 2
           done
           grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml"
-          grep -Eiq 'UROVIA|Войти|Вход' "$RUNNER_TEMP/urovia-ui.xml"
+          grep -Eq '(text|content-desc)="[^"]*(Войти|Вход в UROVIA|Обучение проще)' "$RUNNER_TEMP/urovia-ui.xml"
           adb shell am force-stop ru.urovia.app; adb shell am start -W -n ru.urovia.app/.MainActivity
           adb shell dumpsys window > "$RUNNER_TEMP/urovia-window.txt"
           grep -m1 'mCurrentFocus.*ru\.urovia\.app' "$RUNNER_TEMP/urovia-window.txt"
