@@ -117,6 +117,9 @@ def vendor_install(browser):
         # also expose navigator.install even when we change the user agent.
         ctx.add_init_script("Object.defineProperty(navigator,'install',{value:undefined})")
         page=ctx.new_page()
+        # Exercise only the vendor help fallback when there is no signed package.
+        # pwa-browser.py separately downloads and checks the actual release in both profiles.
+        page.route('**/downloads/android/release.json',lambda r:r.fulfill(status=404,body=''))
         page.route('**/api/auth/me.php',lambda r:r.fulfill(json={'authenticated':False}))
         page.goto('https://urovia.test/login.html')
         p=page.locator('#pwaInstallButton');p.tap()

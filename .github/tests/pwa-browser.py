@@ -124,13 +124,19 @@ def simulate(browser, brand, ua):
     print('Simulated profile OK:', brand, flush=True)
 
 
-# APK acquisition runs from the real login action. The payload is a synthetic
-# fixture, not an actual Android installation. A download is not install evidence.
-def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False):
+# Test the login action with the signed release in Mi/Yandex and with controlled
+# payloads for fault paths. A completed download is not an Android installation.
+def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, signed=False):
     data = b'APK download fixture'
     release = {'version':'1.0.0', 'versionCode':1, 'package':'ru.urovia.app',
                'url':'/downloads/android/urovia-1.0.0.apk', 'bytes':len(data),
                'sha256':hashlib.sha256(data).hexdigest()}
+    if signed:
+        release = json.loads((ROOT/'downloads/android/release.json').read_text())
+        assert release['package']=='ru.urovia.app' and release['url']=='/downloads/android/urovia-'+release['version']+'.apk'
+        data = (ROOT/release['url'].lstrip('/')).read_bytes()
+        assert len(data)==release['bytes'] and hashlib.sha256(data).hexdigest()==release['sha256']
+    filename = Path(release['url']).name
     requests = []
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -146,7 +152,7 @@ def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False):
             if path == release['url']:
                 requests.append(path)
                 return self.reply(data,'application/vnd.android.package-archive',
-                    'attachment; filename="urovia-1.0.0.apk"')
+                    f'attachment; filename="{filename}"')
             if path.startswith('/api/'):
                 return self.reply(b'{"ok":true,"authenticated":false,"needs_setup":false}', 'application/json')
             file=(ROOT/path.lstrip('/')).resolve()
@@ -192,7 +198,7 @@ def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False):
         with p.expect_download() as downloaded:
             install.tap()
         result=downloaded.value
-        assert result.suggested_filename == 'urovia-1.0.0.apk'
+        assert result.suggested_filename == filename
         assert result.path().read_bytes() == data
         assert p.evaluate("calls.length === 0")
         assert install.is_visible() and guide.is_visible() and apk.is_visible()
@@ -239,7 +245,7 @@ if __name__ == '__main__':
         for brand, ua in PROFILES.items():
             simulate(b, brand, ua)
         for brand in ('Mi Browser','Яндекс Браузер'):
-            simulate_apk(b,PROFILES[brand])
+            simulate_apk(b,PROFILES[brand],signed=True)
         linux_tablet='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 '
         simulate_apk(b,linux_tablet+'YaBrowser/26.0')
         simulate_apk(b,linux_tablet+'MiuiBrowser/17.0')
