@@ -1,0 +1,33 @@
+name: UROVIA desktop PWA tests
+on:
+  pull_request:
+    paths:
+      - 'pwa.js'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - '.github/tests/pwa-*'
+      - '.github/workflows/pwa-browsers.yml'
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up isolated browser tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pwa"
+          "$RUNNER_TEMP/pwa/bin/pip" install playwright==1.62.0
+          echo "$RUNNER_TEMP/pwa/bin" >> "$GITHUB_PATH"
+      - name: Desktop Chrome install, relaunch, uninstall and reinstall on localhost
+        run: python3 .github/tests/pwa-desktop-install.py
+      - name: Chrome and Edge desktop engines with simulated mobile events
+        run: |
+          python3 .github/tests/pwa-browser.py chromium "$(command -v google-chrome)"
+          python3 .github/tests/pwa-browser.py chromium "$(command -v microsoft-edge)"
+      - name: Tablet layout and gestures with simulated data
+        run: CHROME_BIN="$(command -v google-chrome)" python3 .github/tests/cabinet-tablet-browser.py
