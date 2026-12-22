@@ -301,10 +301,10 @@ for (const options of [{ android: true }, { edge: true }, {}]) {
 // Android desktop mode hides platform. Browser-specific signals or neutral touchscreen guidance.
 const linuxDesktopUa = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36';
 for (const [options, title, part] of [
-  [{customUa: linuxDesktopUa + ' MiuiBrowser/17.0', platform: 'Linux x86_64', uaDataPlatform: 'Linux', touchPoints: 5, coarse: true}, 'UROVIA на Android', 'Добавить на главный экран'],
+  [{customUa: linuxDesktopUa + ' MiuiBrowser/17.0', platform: 'Linux x86_64', uaDataPlatform: 'Linux', touchPoints: 5, coarse: true}, 'UROVIA в Mi Browser', 'Добавить на главный экран'],
   [{customUa: linuxDesktopUa, platform: 'Linux x86_64', uaDataPlatform: 'Android', touchPoints: 5}, 'UROVIA на Android', 'Добавить на главный экран'],
   [{customUa: linuxDesktopUa, platform: 'Linux x86_64', uaDataPlatform: 'Linux', touchPoints: 5, coarse: true}, 'Установка UROVIA', 'Добавить на главный экран'],
-  [{customUa: linuxDesktopUa + ' YaBrowser/26.0', platform: 'Linux x86_64', coarse: true}, 'Установка UROVIA', 'Добавить на домашний экран'],
+  [{customUa: linuxDesktopUa + ' YaBrowser/26.0', platform: 'Linux x86_64', coarse: true}, 'UROVIA на Android', 'Добавить на домашний экран'],
   [{customUa: linuxDesktopUa + ' YaBrowser/26.0', uaDataPlatform: 'Android', touchPoints: 5}, 'UROVIA на Android', 'Добавить на домашний экран'],
   [{customUa: linuxDesktopUa + ' SamsungBrowser/26.0', platform: 'Linux x86_64', touchPoints: 5}, 'UROVIA на Android', 'Добавить на главный экран'],
   [{edge: true, uaDataPlatform: 'Windows', touchPoints: 10}, 'Установка UROVIA', 'На Windows'],
@@ -358,6 +358,9 @@ for (const customUa of [linuxDesktopUa + ' YaBrowser/26.0', linuxDesktopUa + ' M
     if(installKind!=='hung') await first;
     else await h.settle();
     assert.equal(calls,1);
+    assert.equal(h.node('pwaInstallGuide').classList.contains('hidden'),false,'a vendor swallowing the request still gets immediate options');
+    assert.equal(h.node('pwaAndroidOptions').classList.contains('hidden'),false,'Android alternative is visible');
+    assert.equal(h.node('pwaInstallConfirmed').classList.contains('hidden'),true,'no fake installation confirmation');
     assert.equal(h.hidden(),false,'no actual installation evidence must leave CTA visible');
     assert.equal(h.store.has(INSTALLED_HINT_KEY),false);
     h.expireTimers();

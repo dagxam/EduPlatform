@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" class="auth-pending">
+<html lang="ru" class="auth-pending cabinet-root">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,9 +14,9 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="UROVIA">
-  <link rel="stylesheet" href="styles.css?v=113">
+  <link rel="stylesheet" href="styles.css?v=114">
   <link rel="stylesheet" href="sidebar.css?v=1">
-  <link rel="stylesheet" href="pwa.css?v=53">
+  <link rel="stylesheet" href="pwa.css?v=54">
 </head>
 <body>
   <div class="auth-boot-screen" id="authBootScreen" aria-live="polite">
@@ -71,7 +71,7 @@
     </aside>
     <button class="sidebar-scrim" id="sidebarScrim" type="button" aria-label="Закрыть меню" tabindex="-1"></button>
 
-    <main class="main">
+    <main class="main" tabindex="0" aria-label="Содержимое кабинета">
       <header class="topbar">
         <button class="icon-btn mobile-only" id="menuBtn" aria-label="Открыть меню">☰</button>
         <div class="topbar-title">
@@ -1911,8 +1911,8 @@
   </div>
 
   <script src="attempt-security.js?v=53"></script>
-  <script src="app.js?v=120"></script>
+  <script src="app.js?v=121"></script>
   <script src="question-builder.js?v=50"></script>
-  <script src="pwa.js?v=61"></script>
+  <script src="pwa.js?v=62"></script>
 </body>
 </html>
