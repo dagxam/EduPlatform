@@ -46,15 +46,11 @@ function result_has_unpublished_draft(array $row): bool
     return $publishedAt === '' || ($manualAt !== '' && $manualAt > $publishedAt);
 }
 
-function result_display_payload(array $row): array
+function result_display_payload(array $row, ?PDO $pdo = null): array
 {
     $published = $row['published_score'] !== null;
     $percent = (float)($published ? $row['published_percent'] : ($row['percent'] ?? 0));
-    $grade = $published && in_array((string)($row['published_grade'] ?? ''), ['2', '3', '4', '5'], true)
-        ? (string)$row['published_grade']
-        : (in_array((string)($row['grade'] ?? ''), ['2', '3', '4', '5'], true)
-            ? (string)$row['grade']
-            : grade_from_percent($percent));
+    $grade = $pdo ? attempt_result_grade($pdo,$row) : grade_from_percent($percent);
 
     return [
         'score' => (float)($published ? $row['published_score'] : ($row['score'] ?? 0)),

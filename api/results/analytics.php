@@ -103,17 +103,7 @@ $ratingWorkPointsSql =
           ELSE 0
         END
       )";
-$effectiveGradeSql =
-    "COALESCE(
-        NULLIF(at.published_grade, ''),
-        NULLIF(at.grade, ''),
-        CASE
-          WHEN {$effectivePercentSql} >= COALESCE((SELECT grade_5_min FROM schools gs5 WHERE gs5.id = a.school_id), 85) THEN 5
-          WHEN {$effectivePercentSql} >= COALESCE((SELECT grade_4_min FROM schools gs4 WHERE gs4.id = a.school_id), 71) THEN 4
-          WHEN {$effectivePercentSql} >= COALESCE((SELECT grade_3_min FROM schools gs3 WHERE gs3.id = a.school_id), 50) THEN 3
-          ELSE 2
-        END
-      )";
+$effectiveGradeSql = attempt_result_grade_sql(school_grade_scale($pdo,$schoolId));
 
 $studentSql =
     "SELECT u.id,

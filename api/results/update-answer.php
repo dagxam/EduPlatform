@@ -37,7 +37,7 @@ $stmt->execute([
     'question_id' => $questionId,
     'assignment_id' => (int)$attempt['assignment_id'],
 ]);
-if (!$stmt->fetchColumn()) {
+if (!$stmt->fetchColumn() || !in_array($questionId, attempt_question_ids($pdo,$attemptId), true)) {
     json_response(['ok' => false, 'error' => 'Вопрос не относится к работе этого ученика.'], 422);
 }
 
