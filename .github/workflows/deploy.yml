@@ -175,6 +175,10 @@ jobs:
       - name: Validate UROVIA brand assets
         run: python3 .github/tests/brand-assets-smoke.py
 
+      - name: Check published Android artifacts against the pinned release signer
+        if: ${{ hashFiles('downloads/android/*.apk', 'downloads/android/release.json') != '' }}
+        run: python3 android/release.py verify
+
       - name: Stamp release metadata
         if: github.ref == 'refs/heads/main'
         run: |
@@ -209,6 +213,12 @@ jobs:
             **/.github/**
             **/node_modules/**
             docs/**
+            android/**
+            **/*.jks
+            **/*.keystore
+            **/*.p12
+            **/*.pfx
+            **/*.idsig
             README.md
             storage/*.sqlite
             storage/*.sqlite-*
@@ -249,6 +259,12 @@ jobs:
             **/.github/**
             **/node_modules/**
             docs/**
+            android/**
+            **/*.jks
+            **/*.keystore
+            **/*.p12
+            **/*.pfx
+            **/*.idsig
             README.md
             storage/*.sqlite
             storage/*.sqlite-*
@@ -270,4 +286,6 @@ jobs:
 
       - name: Verify live UROVIA after deploy
         if: github.ref == 'refs/heads/main'
-        run: bash .github/tests/live-production-smoke.sh
+        run: |
+          bash .github/tests/live-production-smoke.sh
+          if [ -f downloads/android/release.json ]; then python3 android/release.py live; fi

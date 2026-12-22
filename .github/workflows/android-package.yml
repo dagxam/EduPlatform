@@ -1,0 +1,54 @@
+name: UROVIA Android package
+on:
+  pull_request:
+    paths: ['android/**', 'downloads/android/**', '.github/workflows/android-package.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android tools and build exact Gradle release
+        working-directory: android
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -print -quit)"
+          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+          bash ./gradlew --no-daemon :app:lintRelease :app:assembleRelease
+          mkdir -p "$RUNNER_TEMP/urovia-origin"
+          javac -d "$RUNNER_TEMP/urovia-origin" app/src/main/java/ru/urovia/app/TrustedOrigin.java tests/TrustedOriginTest.java
+          java -cp "$RUNNER_TEMP/urovia-origin" ru.urovia.app.TrustedOriginTest
+      - name: Validate release signature and published distribution (when present)
+        if: ${{ hashFiles('downloads/android/*.apk','downloads/android/release.json') != '' }}
+        run: python3 android/release.py verify
+      - name: Boot on Android and check launcher (no accounts)
+        working-directory: android
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -print -quit)"; AVDMANAGER="${SDKMANAGER%/*}/avdmanager"
+          "$SDKMANAGER" 'emulator' 'system-images;android-35;google_apis;x86_64'
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          echo no | "$AVDMANAGER" create avd --force --name urovia --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd urovia -no-window -no-snapshot -no-boot-anim -noaudio -camera-back none -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/urovia-avd.log" 2>&1 &
+          for i in $(seq 1 90); do if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi; sleep 2; done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+          if [ -f ../downloads/android/release.json ]; then APK="../$(jq -r '.url|ltrimstr("/")' ../downloads/android/release.json)"; else bash ./gradlew :app:assembleDebug; APK=app/build/outputs/apk/debug/app-debug.apk; fi
+          adb install "$APK"; adb shell am start -W -n ru.urovia.app/.MainActivity
+          for i in $(seq 1 35); do
+            if adb shell uiautomator dump >/dev/null 2>&1 && adb shell cat /sdcard/window.xml > "$RUNNER_TEMP/urovia-ui.xml" && grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml" && grep -Eiq 'UROVIA|Войти|Вход' "$RUNNER_TEMP/urovia-ui.xml"; then break; fi; sleep 2
+          done
+          grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml"
+          grep -Eiq 'UROVIA|Войти|Вход' "$RUNNER_TEMP/urovia-ui.xml"
+          adb shell am force-stop ru.urovia.app; adb shell am start -W -n ru.urovia.app/.MainActivity
+          adb shell dumpsys window > "$RUNNER_TEMP/urovia-window.txt"
+          grep -m1 'mCurrentFocus.*ru\.urovia\.app' "$RUNNER_TEMP/urovia-window.txt"
