@@ -6,7 +6,7 @@ const script = readFileSync('pwa.js', 'utf8');
 const LEGACY_KEY = 'urovia-pwa-installed-v1';
 const INSTALLED_HINT_KEY = 'urovia-pwa-installed-v2';
 
-function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false, webInstall = null, edge = false, customUa = null, platform = null, uaDataPlatform = null, touchPoints = null, coarse = false } = {}) {
+function harness({ standalone = false, ios = false, android = false, yandex = false, legacyInstalled = false, installedHint = false, relatedInstalled = false, webInstall = null, edge = false, customUa = null, platform = null, uaDataPlatform = null, brands = [], touchPoints = null, coarse = false } = {}) {
   const entries = [];
   if (legacyInstalled) entries.push([LEGACY_KEY, '1']);
   if (installedHint) entries.push([INSTALLED_HINT_KEY, '1']);
@@ -80,7 +80,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
             : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36' + (edge ? ' Edg/140.0' : '')))),
       ...(webInstall ? {install: webInstall} : {}),
       platform: platform || (ios ? 'iPhone' : 'Win32'),
-      ...(uaDataPlatform ? {userAgentData: {platform: uaDataPlatform}} : {}),
+      ...(uaDataPlatform ? {userAgentData: {platform: uaDataPlatform, brands}} : {}),
       maxTouchPoints: touchPoints ?? (ios ? 5 : 0),
       standalone: standalone && ios,
       async getInstalledRelatedApps() {
@@ -389,3 +389,31 @@ for (const customUa of [linuxDesktopUa + ' YaBrowser/26.0', linuxDesktopUa + ' M
 }
 
 console.log('PWA installation behavior OK: Android native install, iOS instructions, persistent installed state and reinstall');
+
+// A real browser installation event can arrive while the user is reading the
+// guide. Its automatic UI must survive; the install action must work *inside*
+// that guide with a fresh user gesture, without visiting Chrome or reloading.
+for(const brand of ['Yandex Browser','Mi Browser']){
+ const h=harness({customUa:linuxDesktopUa,platform:'Linux x86_64',uaDataPlatform:'Android',
+                  brands:[{brand}],touchPoints:5,coarse:true});
+ await h.node('pwaInstallButton').click();
+ assert.match(h.node('pwaInstallButton').innerHTML,/Добавить UROVIA на главный экран/);
+ assert.equal(h.node('pwaInstallGuide').classList.contains('hidden'),false);
+ assert.equal(h.node('pwaNativeGuideAction').classList.contains('hidden'),true);
+ let cancelled=false,calls=0;
+ h.emit('beforeinstallprompt',{preventDefault(){cancelled=true;},prompt(){calls++;return Promise.resolve({outcome:'accepted'});}});
+ assert.equal(cancelled,false,'preserve mobile vendor native install UI');
+ assert.equal(h.node('pwaNativeGuideAction').classList.contains('hidden'),false);
+ await h.node('pwaNativeGuideAction').click();assert.equal(calls,1);
+ assert.equal(h.hidden(),false,'a click is not an installation');
+ h.emit('appinstalled');assert(h.hidden());
+}
+
+// Never allow a newly arriving automatic banner to interrupt an active exam.
+{
+ const h=harness({customUa:linuxDesktopUa+' YaBrowser/26.0',touchPoints:5,coarse:true});
+ h.emit('urovia:assessment-state',{detail:{active:true}});
+ let prevented=false;
+ h.emit('beforeinstallprompt',{preventDefault(){prevented=true;},prompt:async()=>{}});
+ assert(prevented,'an active exam must keep automatic installation UI suppressed');
+}
