@@ -1,9 +1,11 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__) . '/bootstrap.php';
+require dirname(__DIR__) . '/attempts/_helpers.php';
 
 $user = require_user(['student']);
 $pdo = app_db();
+finalize_stale_attempts($pdo, null, (int)$user['id']);
 
 $stmt = $pdo->prepare(
     'SELECT a.id, a.title, a.description, a.type, a.status, a.max_attempts,
@@ -16,8 +18,8 @@ $stmt = $pdo->prepare(
             MAX(CASE WHEN at.status = "in_progress" THEN at.id END) AS active_attempt_id,
             MAX(CASE WHEN at.status = "in_progress" THEN at.variant_label END) AS active_variant_label,
             COUNT(DISTINCT CASE WHEN at.status <> "in_progress" THEN at.id END) AS completed_attempts,
-            MAX(CASE WHEN at.status <> "in_progress" THEN COALESCE(at.published_percent, at.percent) END) AS last_percent,
-            MAX(CASE WHEN at.status <> "in_progress" THEN COALESCE(at.published_grade, at.grade) END) AS last_grade,
+            (SELECT lat.id FROM attempts lat WHERE lat.assignment_id=a.id AND lat.student_id=:student_latest_attempt AND lat.status<>"in_progress"
+             ORDER BY COALESCE(lat.submitted_at,lat.started_at) DESC,lat.id DESC LIMIT 1) AS latest_attempt_id,
             CASE WHEN ast.student_id IS NOT NULL THEN 1 ELSE 0 END AS assigned_personally
      FROM assignments a
      LEFT JOIN subjects s ON s.id = a.subject_id
@@ -44,6 +46,7 @@ $stmt->execute([
     'student_id_class' => (int)$user['id'],
     'student_id_personal' => (int)$user['id'],
     'student_id_attempt' => (int)$user['id'],
+    'student_latest_attempt' => (int)$user['id'],
 ]);
 $assignments = $stmt->fetchAll();
 
@@ -60,9 +63,18 @@ foreach ($assignments as &$assignment) {
         : null;
     $assignment['completed_attempts'] = (int)($assignment['completed_attempts'] ?? 0);
     $assignment['assigned_personally'] = (int)($assignment['assigned_personally'] ?? 0);
-    $assignment['last_percent'] = $assignment['last_percent'] !== null
-        ? (float)$assignment['last_percent']
-        : null;
+    $assignment['last_percent'] = null;
+    $assignment['last_grade'] = null;
+    if (!empty($assignment['latest_attempt_id'])) {
+        $latest=$pdo->prepare('SELECT * FROM attempts WHERE id=? AND student_id=?');
+        $latest->execute([(int)$assignment['latest_attempt_id'],(int)$user['id']]);
+        $row=$latest->fetch();
+        if ($row) {
+            $assignment['last_percent']=(float)($row['published_percent']??$row['percent']??0);
+            $assignment['last_grade']=attempt_result_grade($pdo,$row);
+        }
+    }
+    unset($assignment['latest_attempt_id']);
 }
 unset($assignment);
 

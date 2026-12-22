@@ -3,9 +3,11 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/bootstrap.php';
 require dirname(__DIR__) . '/attempts/_helpers.php';
+require dirname(__DIR__) . '/results/_helpers.php';
 
 $user = require_user(['student']);
 $pdo = app_db();
+finalize_stale_attempts($pdo, null, (int)$user['id']);
 
 $stmt = $pdo->prepare(
     'SELECT at.id AS attempt_id, at.assignment_id, at.submitted_at, at.variant_label,
@@ -25,8 +27,9 @@ $stmt->execute(['student_id' => (int)$user['id']]);
 
 $items = [];
 foreach ($stmt->fetchAll() as $row) {
-    $adjusted = $row['published_score'] !== null;
-    $displayPercent = (float)($adjusted ? $row['published_percent'] : ($row['percent'] ?? 0));
+    $display = result_display_payload($row, $pdo);
+    $adjusted = $display['published_override'];
+    $displayPercent = $display['percent'];
     $items[] = [
         'attempt_id' => (int)$row['attempt_id'],
         'assignment_id' => (int)$row['assignment_id'],
@@ -39,11 +42,7 @@ foreach ($stmt->fetchAll() as $row) {
         'score' => (float)($adjusted ? $row['published_score'] : ($row['score'] ?? 0)),
         'max_score' => (float)($row['max_score'] ?? 0),
         'percent' => $displayPercent,
-        'grade' => $adjusted && in_array((string)($row['published_grade'] ?? ''), ['2', '3', '4', '5'], true)
-            ? (string)$row['published_grade']
-            : (in_array((string)($row['grade'] ?? ''), ['2', '3', '4', '5'], true)
-                ? (string)$row['grade']
-                : grade_from_percent($displayPercent)),
+        'grade' => $display['grade'],
         'comment' => (string)($adjusted ? ($row['published_comment'] ?? '') : ''),
         'adjusted' => $adjusted,
         'revision' => (int)($row['result_revision'] ?? 0),

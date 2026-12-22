@@ -2,10 +2,13 @@
 declare(strict_types=1);
 
 require dirname(__DIR__) . '/bootstrap.php';
+require dirname(__DIR__) . '/attempts/_helpers.php';
+require dirname(__DIR__) . '/results/_helpers.php';
 
 $user = require_user(['admin', 'teacher']);
 $pdo = app_db();
 $schoolId = require_active_school($user, false);
+finalize_stale_attempts($pdo, null, null, $schoolId);
 $manager = can_manage_school($user, $schoolId);
 
 $classId = (int)($_GET['class_id'] ?? 0);
@@ -182,7 +185,8 @@ if ($assignmentIds && $studentIds) {
             continue;
         }
 
-        $adjusted = $attempt['published_score'] !== null;
+        $display = result_display_payload($attempt, $pdo);
+        $adjusted = $display['published_override'];
         $percent = (float)($adjusted ? $attempt['published_percent'] : ($attempt['percent'] ?? 0));
         $score = (float)($adjusted ? $attempt['published_score'] : ($attempt['score'] ?? 0));
         $attemptMap[$key] = [
@@ -190,9 +194,7 @@ if ($assignmentIds && $studentIds) {
             'score' => $score,
             'max_score' => (float)($attempt['max_score'] ?? 0),
             'percent' => $percent,
-            'grade' => $adjusted && in_array((string)($attempt['published_grade'] ?? ''), ['2', '3', '4', '5'], true)
-                ? (string)$attempt['published_grade']
-                : ((string)($attempt['termination_reason'] ?? '') === 'paper' && in_array((string)$attempt['grade'], ['2','3','4','5'], true) ? (string)$attempt['grade'] : grade_from_percent($percent)),
+            'grade' => $display['grade'],
             'source' => (string)($attempt['termination_reason'] ?? '') === 'paper' ? 'paper' : 'online',
             'submitted_at' => $attempt['submitted_at'] ?? $attempt['started_at'],
             'performed_at' => ($attempt['termination_reason']??'')==='paper' ? ($attempt['submitted_at']??$attempt['started_at']) : ($attempt['started_at']??$attempt['submitted_at']),

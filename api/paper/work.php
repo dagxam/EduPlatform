@@ -121,10 +121,13 @@ if(db_is_mysql($pdo)) {
     if(!$sheet && $assignment['type'] !== 'paper') paper_fail('Сначала создайте бумажную копию онлайн-теста в разделе PAPER.');
     if($sheet && ((int)$sheet['school_id']!==$schoolId || (int)$sheet['class_id']!==$classId)) paper_fail('Бланк был создан для другого класса.');
     if($sheet && $sheet['attempt_id']!==null) {
-        $q=$pdo->prepare('SELECT id,score,max_score,percent,grade FROM attempts WHERE id=? AND student_id=? AND assignment_id=?');
+        $q=$pdo->prepare('SELECT id,assignment_id,score,max_score,percent,grade,published_score,published_percent,published_grade FROM attempts WHERE id=? AND student_id=? AND assignment_id=?');
         $q->execute([(int)$sheet['attempt_id'],$studentId,$assignmentId]);$saved=$q->fetch();
         if($saved) {
             if($action==='submit' && !hash_equals((string)$sheet['code'],(string)($data['code']??''))) paper_fail('Код бланка не совпадает.');
+            $saved['grade']=attempt_result_grade($pdo,$saved);
+            $saved['score']=$saved['published_score']??$saved['score'];
+            $saved['percent']=$saved['published_percent']??$saved['percent'];
             $pdo->commit();json_response(['ok'=>true,'saved'=>true,'result'=>$saved]);
         }
         paper_fail('Состояние бланка изменилось. Обновите страницу.');

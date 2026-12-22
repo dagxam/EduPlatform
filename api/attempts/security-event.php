@@ -11,7 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $data = read_json_body();
 $attemptId = (int)($data['attempt_id'] ?? 0);
 $eventType = trim((string)($data['event_type'] ?? ''));
-if ($attemptId < 1 || !in_array($eventType, ['hidden', 'visible', 'blur', 'focus'], true)) {
+if ($attemptId < 1 || !in_array($eventType, ['hidden', 'hidden_pending', 'visible', 'blur', 'focus'], true)) {
     json_response(['ok' => false, 'error' => 'Некорректное событие безопасности.'], 422);
 }
 
@@ -23,15 +23,7 @@ if ($attempt['status'] !== 'in_progress') {
         'terminated' => true,
         'status' => (string)$attempt['status'],
         'reason' => $attempt['termination_reason'] ?? null,
-        'result' => [
-            'attempt_id' => (int)$attempt['id'],
-            'score' => (float)($attempt['score'] ?? 0),
-            'max_score' => (float)($attempt['max_score'] ?? 0),
-            'percent' => (float)($attempt['percent'] ?? 0),
-            'grade' => (string)($attempt['grade'] ?? ''),
-            'status' => (string)$attempt['status'],
-            'termination_reason' => $attempt['termination_reason'] ?? null,
-        ],
+        'result' => stored_attempt_result($pdo,$attempt),
     ]);
 }
 
@@ -44,6 +36,7 @@ $stmt->execute([
     'event_type' => $eventType,
     'details' => match ($eventType) {
         'hidden' => 'document.visibilityState=hidden',
+        'hidden_pending' => 'document.visibilityState=hidden; awaiting grace period',
         'visible' => 'document.visibilityState=visible',
         'blur' => 'window focus lost',
         'focus' => 'window focus restored',
@@ -56,13 +49,13 @@ if (in_array($eventType, ['hidden', 'blur'], true)) {
         $pdo->prepare(
             'UPDATE attempts
              SET focus_violations = focus_violations + 1, last_seen_at = CURRENT_TIMESTAMP
-             WHERE id = :id'
+             WHERE id = :id AND status = "in_progress"'
         )->execute(['id' => $attemptId]);
     } else {
         $pdo->prepare(
             'UPDATE attempts
              SET last_seen_at = CURRENT_TIMESTAMP
-             WHERE id = :id'
+             WHERE id = :id AND status = "in_progress"'
         )->execute(['id' => $attemptId]);
     }
 

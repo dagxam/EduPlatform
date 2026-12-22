@@ -19,15 +19,7 @@ if ($attempt['status'] !== 'in_progress') {
         'active' => false,
         'status' => (string)$attempt['status'],
         'reason' => $attempt['termination_reason'] ?? null,
-        'result' => [
-            'attempt_id' => (int)$attempt['id'],
-            'score' => (float)($attempt['score'] ?? 0),
-            'max_score' => (float)($attempt['max_score'] ?? 0),
-            'percent' => (float)($attempt['percent'] ?? 0),
-            'grade' => (string)($attempt['grade'] ?? ''),
-            'status' => (string)$attempt['status'],
-            'termination_reason' => $attempt['termination_reason'] ?? null,
-        ],
+        'result' => stored_attempt_result($pdo,$attempt),
     ]);
 }
 
@@ -43,7 +35,7 @@ if ($expiredResult !== null) {
     ]);
 }
 
-$pdo->prepare('UPDATE attempts SET last_seen_at = CURRENT_TIMESTAMP WHERE id = :id')
+$pdo->prepare('UPDATE attempts SET last_seen_at = CURRENT_TIMESTAMP WHERE id = :id AND status = "in_progress"')
     ->execute(['id' => $attemptId]);
 
 json_response(['ok' => true, 'active' => true]);

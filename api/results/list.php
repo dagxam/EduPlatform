@@ -8,6 +8,7 @@ require __DIR__ . '/_helpers.php';
 $user = require_user(['admin', 'teacher']);
 $pdo = app_db();
 $schoolId = require_active_school($user, false);
+finalize_stale_attempts($pdo, null, null, $schoolId);
 $manager = can_manage_school($user, $schoolId);
 
 $sql =
@@ -52,7 +53,7 @@ $classes = [];
 $assignments = [];
 
 foreach ($rows as $row) {
-    $display = result_display_payload($row);
+    $display = result_display_payload($row, $pdo);
     $hasDraft = result_has_unpublished_draft($row);
 
     $item = [
@@ -77,16 +78,14 @@ foreach ($rows as $row) {
             'score' => (float)($row['score'] ?? 0),
             'max_score' => (float)($row['max_score'] ?? 0),
             'percent' => (float)($row['percent'] ?? 0),
-            'grade' => in_array((string)($row['grade'] ?? ''), ['2', '3', '4', '5'], true)
-                ? (string)$row['grade']
-                : grade_from_percent((float)($row['percent'] ?? 0)),
+            'grade' => attempt_result_grade($pdo,$row,true),
         ],
         'draft' => $row['manual_score'] !== null ? [
             'score' => (float)$row['manual_score'],
             'percent' => (float)($row['manual_percent'] ?? 0),
             'grade' => in_array((string)($row['manual_grade'] ?? ''), ['2', '3', '4', '5'], true)
                 ? (string)$row['manual_grade']
-                : grade_from_percent((float)($row['manual_percent'] ?? 0)),
+                : grade_from_percent_for_assignment($pdo,(int)$row['assignment_id'],(float)($row['manual_percent'] ?? 0)),
             'comment' => (string)($row['manual_comment'] ?? ''),
             'updated_at' => $row['manual_updated_at'],
         ] : null,

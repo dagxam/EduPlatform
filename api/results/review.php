@@ -308,22 +308,12 @@ foreach ($questionOrder as $questionId) {
     ];
 }
 
-$automaticScore = 0.0;
-$automaticMax = 0.0;
-foreach ($items as $item) {
-    $automaticScore += (float)$item['earned_points'];
-    $automaticMax += (float)$item['points'];
-}
-$automaticPercent = $automaticMax > 0 ? round(($automaticScore / $automaticMax) * 100, 2) : 0.0;
-$automaticGrade = grade_from_percent($automaticPercent);
-
-$published = $attempt['published_score'] !== null;
-$displayScore = (float)($published ? $attempt['published_score'] : $automaticScore);
-$displayPercent = (float)($published ? $attempt['published_percent'] : $automaticPercent);
-$displayGrade = $published && in_array((string)($attempt['published_grade'] ?? ''), ['2', '3', '4', '5'], true)
-    ? (string)$attempt['published_grade']
-    : ($isPaper && in_array((string)($attempt['grade'] ?? ''), ['2','3','4','5'], true) ? (string)$attempt['grade'] : grade_from_percent($displayPercent));
-$displayComment = (string)($published ? ($attempt['published_comment'] ?? '') : '');
+$display = result_display_payload($attempt, $pdo);
+$published = $display['published_override'];
+$displayScore = $display['score'];
+$displayPercent = $display['percent'];
+$displayGrade = $display['grade'];
+$displayComment = $display['comment'];
 
 json_response([
     'ok' => true,
@@ -342,7 +332,7 @@ json_response([
         'termination_reason' => (string)($attempt['termination_reason'] ?? ''),
         'closed_by_browser' => in_array((string)($attempt['termination_reason'] ?? ''), ['page_hidden', 'page_closed', 'browser_closed', 'window_blur'], true),
         'score' => $displayScore,
-        'max_score' => $automaticMax,
+        'max_score' => $display['max_score'],
         'percent' => $displayPercent,
         'grade' => $displayGrade,
         'comment' => $displayComment,

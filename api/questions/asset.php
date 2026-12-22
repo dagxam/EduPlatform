@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__) . '/bootstrap.php';
+require dirname(__DIR__) . '/attempts/_helpers.php';
 
 $user = require_user(['admin', 'teacher', 'student']);
 $assetId = (int)($_GET['id'] ?? 0);
@@ -10,7 +11,7 @@ if ($assetId < 1) {
 
 $pdo = app_db();
 $stmt = $pdo->prepare(
-    'SELECT qa.id, qa.stored_name, qa.mime_type,
+    'SELECT qa.id, qa.stored_name, qa.mime_type, q.id AS question_id,
             a.id AS assignment_id, a.teacher_id, a.school_id, a.status, a.type
      FROM question_assets qa
      JOIN questions q ON q.id = qa.question_id
@@ -27,24 +28,15 @@ if (!$row) {
 
 $allowed = false;
 if (($user['role'] ?? '') === 'student') {
-    $stmt = $pdo->prepare(
-        'SELECT 1
-         FROM assignment_classes ac
-         JOIN class_students cs ON cs.class_id = ac.class_id
-         WHERE ac.assignment_id = :assignment_id
-           AND cs.student_id = :student_id
-           AND EXISTS (
-             SELECT 1 FROM assignments a
-             WHERE a.id = :assignment_id_status AND a.status = "published"
-           )
-         LIMIT 1'
-    );
-    $stmt->execute([
-        'assignment_id' => (int)$row['assignment_id'],
-        'student_id' => (int)$user['id'],
-        'assignment_id_status' => (int)$row['assignment_id'],
-    ]);
-    $allowed = (bool)$stmt->fetchColumn();
+    // No pre-test access to predictable asset IDs; require the student's live
+    // session and a question from the assigned variant, including personal work.
+    $stmt = $pdo->prepare("SELECT id FROM attempts WHERE assignment_id=? AND student_id=? AND status='in_progress' ORDER BY id DESC LIMIT 1");
+    $stmt->execute([(int)$row['assignment_id'],(int)$user['id']]);
+    $attemptId=(int)$stmt->fetchColumn();
+    if ($attemptId>0 && $row['status']==='published' && $row['type']!=='paper') {
+        $attempt=attempt_for_student($pdo,$attemptId,(int)$user['id']);
+        $allowed=$attempt['status']==='in_progress' && in_array((int)$row['question_id'],attempt_question_ids($pdo,$attemptId),true);
+    }
 } else {
     $schoolId = current_school_id();
     if ($schoolId !== null && (int)$row['school_id'] === $schoolId) {

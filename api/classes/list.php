@@ -8,9 +8,7 @@ $pdo = app_db();
 $manager = can_manage_school($user, $schoolId);
 
 $gradeScale = school_grade_scale($pdo, $schoolId);
-$grade5Min = (int)$gradeScale['grade_5_min'];
-$grade4Min = (int)$gradeScale['grade_4_min'];
-$grade3Min = (int)$gradeScale['grade_3_min'];
+$effectiveGradeSql = attempt_result_grade_sql($gradeScale);
 
 $baseSelect =
     'SELECT c.id, COALESCE(c.display_name, c.name) AS name, c.academic_year, c.school_id,
@@ -30,16 +28,7 @@ $baseSelect =
                                   AND DATE(at.submitted_at) = CURRENT_DATE
                                 THEN at.student_id END) AS submitted_today,
             AVG(CASE WHEN at.status IN ("submitted", "needs_review")
-                     THEN COALESCE(
-                       NULLIF(at.published_grade, ""),
-                       NULLIF(at.grade, ""),
-                       CASE
-                         WHEN COALESCE(at.published_percent, at.percent) >= ' . $grade5Min . ' THEN 5
-                         WHEN COALESCE(at.published_percent, at.percent) >= ' . $grade4Min . ' THEN 4
-                         WHEN COALESCE(at.published_percent, at.percent) >= ' . $grade3Min . ' THEN 3
-                         ELSE 2
-                       END
-                     )
+                     THEN ' . $effectiveGradeSql . '
                      ELSE NULL END) AS average_grade,
             AVG(CASE WHEN at.status IN ("submitted", "needs_review")
                      THEN COALESCE(at.published_percent, at.percent)

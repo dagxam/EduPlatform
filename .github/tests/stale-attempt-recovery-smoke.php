@@ -87,4 +87,20 @@ stale_assert(is_string($startSource) && str_contains($startSource, 'finalize_sta
 stale_assert(is_string($helperSource) && !str_contains($helperSource, '$activeAttemptsCount === 0'), 'question editor is still blocked by active attempts');
 stale_assert(!str_contains($helperSource, 'ASSIGNMENT_HAS_ACTIVE_ATTEMPT'), 'obsolete active-attempt edit lock still exists');
 
+// Strict background: server sees hidden_pending and terminates without an unload.
+$pdo->exec("UPDATE assignments SET focus_policy='strict' WHERE id=9201");
+$pdo->exec("INSERT INTO attempts (id,assignment_id,student_id,status,started_at,last_seen_at,question_order_json) VALUES(9203,9201,9202,'in_progress',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'[9201]')");
+$pdo->prepare("INSERT INTO attempt_security_events (attempt_id,event_type,created_at) VALUES(9203,'hidden_pending',?)")->execute([gmdate('Y-m-d H:i:s',time()-12)]);
+$attempt=$pdo->query("SELECT *, 'strict' AS focus_policy, NULL AS time_limit_minutes FROM attempts WHERE id=9203")->fetch();
+$saved=finalize_student_snapshot($pdo,$attempt,[['question_id'=>9201,'payload'=>['option_ids'=>[9201]]]],'page_closed');
+stale_assert($saved['result']['score']===1.0, 'final snapshot lost answer');
+$duplicate=finalize_student_snapshot($pdo,$attempt,[['question_id'=>9201,'payload'=>['option_ids'=>[9202]]]],'page_closed');
+stale_assert($duplicate['saved']===0 && $duplicate['result']['score']===1.0,'duplicate close overwrote score');
+$pdo->exec("INSERT INTO attempts (id,assignment_id,student_id,status,started_at,last_seen_at,question_order_json) VALUES(9204,9201,9203,'in_progress',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'[9201]')");
+$pdo->prepare("INSERT INTO attempt_security_events (attempt_id,event_type,created_at) VALUES(9204,'hidden_pending',?)")->execute([gmdate('Y-m-d H:i:s',time()-12)]);
+stale_assert(finalize_stale_attempts($pdo,9201,null,null)===1,'strict background absence must finalize even with recent heartbeat');
+stale_assert($pdo->query("SELECT termination_reason FROM attempts WHERE id=9204")->fetchColumn()==='page_hidden','background reason wrong');
+$pdo->exec("INSERT INTO attempts (id,assignment_id,student_id,status,started_at,last_seen_at,question_order_json) VALUES(9205,9201,9203,'in_progress',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'[9201]')");
+$pdo->prepare("UPDATE attempts SET last_seen_at=? WHERE id=9205")->execute([gmdate('Y-m-d H:i:s',time()-130)]);
+stale_assert(finalize_stale_attempts($pdo,9201,null,null)===1,'strict heartbeat timeout must end orphan attempt');
 echo "Stale attempt recovery smoke OK\n";
