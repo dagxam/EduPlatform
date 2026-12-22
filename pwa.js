@@ -59,6 +59,10 @@
   const isEdge = () => /(?:edg|edge)\//i.test(navigator.userAgent || '');
   const isOpera = () => /(?:opr|opera)\//i.test(navigator.userAgent || '');
   const isChrome = () => /chrome\//i.test(navigator.userAgent || '') && !isEdge() && !isOpera() && !isYandex() && !isSamsungInternet() && !isMiBrowser();
+  // Some tablet browsers send desktop Linux identifiers. Keep the optional
+  // Android handoff out of Windows/macOS/iOS, even if they have touch.
+  const offerAndroidInstallOptions = () => !isIOS() && (isMiBrowser() ||
+    (isYandex() && (isAndroid() || (/linux/i.test(navigator.userAgent) && isTouchDevice()))));
   const windowsShortcut = 'Для обычного ярлыка: рабочий стол Windows → правой кнопкой → «Создать» → «Ярлык», адрес https://urovia.ru/.';
   const desktopShortcut = () => isEdge()
     ? 'После установки: edge://apps → «Сведения» о UROVIA → «Создать ярлык на рабочем столе».'
@@ -136,7 +140,7 @@
     if (isAndroid()) {
       return {
         label: 'Установить UROVIA',
-        hint: 'Android · установить как приложение'
+        hint: offerAndroidInstallOptions() && !deferredInstallPrompt ? 'Ярлык или отдельное приложение' : 'Android · установить как приложение'
       };
     }
     return {
@@ -161,15 +165,26 @@
         note: 'iOS не разрешает сайту установить приложение автоматически. После подтверждения ниже кнопка «Установить UROVIA» исчезнет.'
       };
     }
-    if (isAndroid() && isYandex()) {
+    if (offerAndroidInstallOptions() && isYandex()) {
       return {
         title: 'UROVIA на Android',
-        description: 'В Яндекс Браузере можно добавить ярлык UROVIA на домашний экран.',
+        description: 'Для значка, который открывает UROVIA в Яндекс Браузере, добавьте ярлык через меню браузера.',
         steps: [
           'Откройте меню браузера (⋮ или ≡) → «Добавить на домашний экран» или «Добавить ярлык на рабочий стол».',
-          'Нажмите «Добавить». Для отдельного приложения используйте Chrome.'
+          'В системном окне нажмите «Добавить». Если значок уже есть, создавать ещё один не нужно.'
         ],
-        note: 'Ярлык Яндекс Браузера открывает сайт в новой вкладке.'
+        note: 'Ярлык открывает сайт в новой вкладке Яндекс Браузера. Это не отдельное приложение.'
+      };
+    }
+    if (isMiBrowser()) {
+      return {
+        title: 'UROVIA в Mi Browser',
+        description: 'Если системное окно установки не открылось, проверьте, есть ли добавление ярлыка в меню вашей версии Mi Browser.',
+        steps: [
+          'Откройте меню Mi Browser. Если есть «Добавить на главный экран» или «Ярлык», выберите его и подтвердите добавление.',
+          'Если после подтверждения значка нет, проверьте в настройках планшета, разрешено ли этому браузеру создавать ярлыки на рабочем столе.'
+        ],
+        note: 'Доступность ярлыков зависит от версии Mi Browser и настроек устройства. Страница не может создать значок вместо браузера.'
       };
     }
     if (isAndroid() && isSamsungInternet()) {
@@ -278,7 +293,7 @@
     };
   }
 
-  function showInstallGuide() {
+  function showInstallGuide({ focus = true } = {}) {
     const guide = document.getElementById('pwaInstallGuide');
     if (!guide) return;
     const copy = guideCopy();
@@ -298,11 +313,15 @@
     });
     note.textContent = copy.note;
     const confirm = document.getElementById('pwaInstallConfirmed');
+    const options = offerAndroidInstallOptions();
+    document.getElementById('pwaAndroidOptions')?.classList.toggle('hidden', !options);
     if (confirm) {
+      // Do not mistake this for an actionable install button after a failed handoff.
+      confirm.classList.toggle('hidden', options);
       confirm.textContent = isIOS() ? 'Готово, установлено ✓' : 'Уже установлено ✓';
     }
     guide.classList.remove('hidden');
-    document.getElementById('pwaGuideClose')?.focus();
+    if (focus) document.getElementById('pwaGuideClose')?.focus();
   }
 
   function refreshInstallButton() {
@@ -346,7 +365,16 @@
     // possibly still-open API in the same page; use the documented menu instead.
     webInstallBlocked = true;
     refreshInstallButton();
-    if (!isStandalone() && !installedThisSession && !relatedPwaInstalled) showInstallGuide();
+    if (!attempt.optionsShown && !isStandalone() && !installedThisSession && !relatedPwaInstalled) showInstallGuide();
+  }
+
+  function showAndroidOptionsWhilePending(attempt) {
+    if (pendingInstall === attempt && offerAndroidInstallOptions()) {
+      attempt.optionsShown = true;
+      // If the native prompt opens, do not move focus out of it. If the
+      // browser silently ignores it, a usable alternative is already visible.
+      showInstallGuide({focus:false});
+    }
   }
 
   function armInstallWatchdog(attempt, delay) {
@@ -402,6 +430,10 @@
       '<h2 id="pwaGuideTitle">Установить UROVIA</h2>' +
       '<p id="pwaGuideDescription"></p><ol id="pwaGuideSteps"></ol>' +
       '<p class="pwa-guide-note" id="pwaGuideNote"></p>' +
+      '<div id="pwaAndroidOptions" class="pwa-android-options hidden">' +
+      '<strong>Нужно отдельное приложение?</strong>' +
+      '<a id="pwaOpenChrome" href="intent://urovia.ru/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Furovia.ru%2Flogin.html%23android-install-help;end" rel="noreferrer">Открыть UROVIA в Chrome</a>' +
+      '<small>В Chrome нажмите «Установить UROVIA». Если переход заблокирован, откройте Chrome вручную и введите <b>urovia.ru</b>. Адреса личных страниц при переходе не передаются.</small></div>' +
       '<div class="pwa-guide-actions">' +
       '<button class="pwa-guide-confirm" type="button" id="pwaInstallConfirmed">Уже установлено ✓</button>' +
       '<button class="pwa-ios-ok" type="button" id="pwaGuideDone">Закрыть</button>' +
@@ -427,7 +459,9 @@
         deferredInstallPrompt = null;
         const attempt = beginInstallAttempt();
         try {
-          const result = await prompt.prompt();
+          const launched = prompt.prompt();
+          showAndroidOptionsWhilePending(attempt);
+          const result = await launched;
           const choice = result?.outcome ? result : await prompt.userChoice;
           if (choice?.outcome === 'accepted') awaitInstallConfirmation(attempt);
           else showUnconfirmedInstall(attempt);
@@ -441,7 +475,9 @@
       if (supportsWebInstall() && !webInstallBlocked) {
         const attempt = beginInstallAttempt();
         try {
-          await navigator.install();
+          const launched = navigator.install();
+          showAndroidOptionsWhilePending(attempt);
+          await launched;
           awaitInstallConfirmation(attempt);
         } catch {
           showUnconfirmedInstall(attempt);
@@ -650,6 +686,8 @@
     installedThisSession = isIOS() && readInstalledHint();
     ensureUi();
     refreshInstallButton();
+    if (window.location?.hash === '#android-install-help' && offerAndroidInstallOptions()
+        && !isStandalone() && !updateOnly()) showInstallGuide();
     // Release checks also work when Service Worker is unavailable.
     window.addEventListener('load', () => checkForUpdates().catch(() => {}));
     if (typeof window.setInterval === 'function' && updateCheckTimer === null) {

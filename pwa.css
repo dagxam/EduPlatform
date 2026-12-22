@@ -238,3 +238,9 @@ body:has(#pwaUpdateToast:not(.hidden)) #pwaInstallButton{visibility:hidden}
 .pwa-update-toast button{min-height:44px;white-space:normal}
 .pwa-update-toast button:focus-visible{outline:2px solid #fff;outline-offset:3px}
 @media(max-width:640px){.pwa-update-toast{bottom:max(12px,env(safe-area-inset-bottom))}}
+
+.pwa-android-options{margin:14px 0;padding:14px;border:1px solid #d5e0f0;border-radius:12px;background:#f4f8ff;display:grid;gap:8px;color:#243b5a}
+.pwa-android-options a{display:flex;align-items:center;justify-content:center;min-height:44px;background:#155ad2;color:#fff;text-align:center;border-radius:9px;padding:8px 12px;font-weight:700;text-decoration:none}
+.pwa-android-options small{line-height:1.45}
+.pwa-android-options a:focus-visible{outline:2px solid #172e4f;outline-offset:3px}
+.pwa-guide-confirm.hidden + .pwa-ios-ok{grid-column:1/-1}

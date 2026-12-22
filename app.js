@@ -155,12 +155,18 @@ const titles = {
   'student-results': ['Успеваемость', 'Мои оценки']
 };
 
+// Match the CSS layout rather than tablet model or a one-time orientation.
+const cabinetDrawer = window.matchMedia('(max-width:900px), (orientation:portrait) and (max-width:1050px)');
 function setSidebarOpen(open) {
-  const next = Boolean(open);
+  const next = Boolean(open) && cabinetDrawer.matches;
   sidebar?.classList.toggle('open', next);
   document.body.classList.toggle('sidebar-open', next);
   menuBtn?.setAttribute('aria-expanded', next ? 'true' : 'false');
 }
+
+const resetDrawerAtBreakpoint = () => { if (!cabinetDrawer.matches) setSidebarOpen(false); };
+if (cabinetDrawer.addEventListener) cabinetDrawer.addEventListener('change', resetDrawerAtBreakpoint);
+else cabinetDrawer.addListener?.(resetDrawerAtBreakpoint);
 
 document.addEventListener('pointerdown', event => {
   if (!sidebar?.classList.contains('open')) return;
@@ -201,7 +207,7 @@ function showView(id) {
     pageTitle.textContent = title;
   }
   setSidebarOpen(false);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.querySelector('.app-shell > .main')?.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function normalizeHexColor(value) {
