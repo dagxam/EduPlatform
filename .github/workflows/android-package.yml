@@ -39,18 +39,31 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -print -quit)"; AVDMANAGER="${SDKMANAGER%/*}/avdmanager"
           "$SDKMANAGER" 'emulator' 'system-images;android-35;google_apis;x86_64'
+          # sdkmanager installs adb, but the hosted runner does not always put it on PATH.
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          test -x "$ANDROID_HOME/platform-tools/adb"; adb version; adb start-server
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           echo no | "$AVDMANAGER" create avd --force --name urovia --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           "$ANDROID_HOME/emulator/emulator" -avd urovia -no-window -no-snapshot -no-boot-anim -noaudio -camera-back none -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/urovia-avd.log" 2>&1 &
-          for i in $(seq 1 90); do if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi; sleep 2; done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          EMULATOR_PID=$!
+          for i in $(seq 1 120); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then tail -60 "$RUNNER_TEMP/urovia-avd.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then adb devices; tail -60 "$RUNNER_TEMP/urovia-avd.log"; exit 1; fi
           adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
           if [ -f ../downloads/android/release.json ]; then APK="../$(jq -r '.url|ltrimstr("/")' ../downloads/android/release.json)"; else bash ./gradlew :app:assembleDebug; APK=app/build/outputs/apk/debug/app-debug.apk; fi
           adb install "$APK"; adb shell am start -W -n ru.urovia.app/.MainActivity
           for i in $(seq 1 35); do
             if timeout 12s adb shell uiautomator dump /sdcard/urovia-window.xml >/dev/null 2>&1 && adb shell cat /sdcard/urovia-window.xml > "$RUNNER_TEMP/urovia-ui.xml" && grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml" && grep -Eq '(text|content-desc)="[^"]*(Войти|Вход в UROVIA|Обучение проще)' "$RUNNER_TEMP/urovia-ui.xml"; then break; fi; sleep 2
           done
-          grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml"
+          if ! grep -q 'android.webkit.WebView' "$RUNNER_TEMP/urovia-ui.xml" || ! grep -Eq '(text|content-desc)="[^"]*(Войти|Вход в UROVIA|Обучение проще)' "$RUNNER_TEMP/urovia-ui.xml"; then
+            adb shell dumpsys window > "$RUNNER_TEMP/urovia-window-failure.txt"
+            grep 'mCurrentFocus' "$RUNNER_TEMP/urovia-window-failure.txt" || true
+            grep -Eo '(text|content-desc)="[^"]*(UROVIA|Не удалось|WebView|Вход|Обучение)[^"]*"' "$RUNNER_TEMP/urovia-ui.xml" || true
+            exit 1
+          fi
           grep -Eq '(text|content-desc)="[^"]*(Войти|Вход в UROVIA|Обучение проще)' "$RUNNER_TEMP/urovia-ui.xml"
           adb shell am force-stop ru.urovia.app; adb shell am start -W -n ru.urovia.app/.MainActivity
           adb shell dumpsys window > "$RUNNER_TEMP/urovia-window.txt"
