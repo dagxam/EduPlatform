@@ -3,6 +3,10 @@
 Run with Python Playwright, e.g. python3 .github/tests/pwa-browser.py chromium /path/to/chrome
 No accounts, production requests or OS installations. Mobile profiles are simulations.
 """
+import hashlib
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 import mimetypes
 import sys
 from pathlib import Path
@@ -29,6 +33,9 @@ def serve(route):
     path = urlsplit(req.url).path
     if not req.url.startswith(ORIGIN + '/') or req.method != 'GET':
         return route.abort()
+    if path.startswith('/downloads/android/'):
+        # Keep existing PWA tests isolated from the independently published APK.
+        return route.fulfill(status=404, body='')
     if path.startswith('/api/'):
         return route.fulfill(json={'ok': True, 'authenticated': False, 'needs_setup': False})
     file = (ROOT / path.lstrip('/')).resolve()
@@ -117,6 +124,110 @@ def simulate(browser, brand, ua):
     print('Simulated profile OK:', brand, flush=True)
 
 
+# Test the login action with the signed release in Mi/Yandex and with controlled
+# payloads for fault paths. A completed download is not an Android installation.
+def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, signed=False):
+    data = b'APK download fixture'
+    release = {'version':'1.0.0', 'versionCode':1, 'package':'ru.urovia.app',
+               'url':'/downloads/android/urovia-1.0.0.apk', 'bytes':len(data),
+               'sha256':hashlib.sha256(data).hexdigest()}
+    if signed:
+        release = json.loads((ROOT/'downloads/android/release.json').read_text())
+        assert release['package']=='ru.urovia.app' and release['url']=='/downloads/android/urovia-'+release['version']+'.apk'
+        data = (ROOT/release['url'].lstrip('/')).read_bytes()
+        assert len(data)==release['bytes'] and hashlib.sha256(data).hexdigest()==release['sha256']
+    filename = Path(release['url']).name
+    requests = []
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+        def do_GET(self):
+            path=urlsplit(self.path).path
+            if path == '/downloads/android/release.json':
+                requests.append(path)
+                if metadata == 'missing':
+                    return self.send_error(404)
+                payload={**release,'url':'https://evil.test/shell.apk'} if metadata == 'bad' else release
+                return self.reply(json.dumps(payload).encode(),'application/json')
+            if path == release['url']:
+                requests.append(path)
+                return self.reply(data,'application/vnd.android.package-archive',
+                    f'attachment; filename="{filename}"')
+            if path.startswith('/api/'):
+                return self.reply(b'{"ok":true,"authenticated":false,"needs_setup":false}', 'application/json')
+            file=(ROOT/path.lstrip('/')).resolve()
+            if not file.is_relative_to(ROOT) or not file.is_file():
+                return self.send_error(404)
+            return self.reply(file.read_bytes(),mimetypes.guess_type(str(file))[0] or 'application/octet-stream')
+        def reply(self, body, mime, disposition=None):
+            self.send_response(200)
+            self.send_header('Content-Type',mime)
+            self.send_header('Content-Length',str(len(body)))
+            self.send_header('Cache-Control','no-store')
+            if disposition:
+                self.send_header('Content-Disposition',disposition)
+            self.end_headers()
+            self.wfile.write(body)
+    server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    origin='http://127.0.0.1:'+str(server.server_port)
+    thread=Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    ctx = browser.new_context(user_agent=ua, has_touch=True, accept_downloads=True,
+        service_workers='block',viewport={'width':1024,'height':640})
+    ctx.route(lambda url:not url.startswith(origin+'/'),lambda route:route.abort())
+    ctx.add_init_script(SIMULATE)
+    p = ctx.new_page()
+    p.set_default_timeout(5000)
+    errors=[]
+    p.on('pageerror', lambda e:errors.append(str(e)))
+    p.goto(origin + '/login.html')
+    install, guide, apk = [p.locator('#' + name) for name in
+                           ('pwaInstallButton', 'pwaInstallGuide', 'pwaApkAction')]
+    if hidden:
+        assert not install.is_visible() and not apk.is_visible() and not requests
+    elif metadata != 'valid':
+        p.wait_for_function("document.querySelector('#pwaInstallLabel')?.textContent.includes('Как установить')")
+        install.tap()
+        guide.wait_for()
+        assert not apk.is_visible() and release['url'] not in requests
+    elif primary:
+        p.wait_for_function("document.querySelector('#pwaInstallLabel')?.textContent.includes('(APK)')")
+        # Even if the browser supplies a competing native prompt, APK wins.
+        p.evaluate('offer()')
+        assert p.evaluate("calls.length === 0")
+        with p.expect_download() as downloaded:
+            install.tap()
+        result=downloaded.value
+        assert result.suggested_filename == filename
+        assert result.path().read_bytes() == data
+        assert p.evaluate("calls.length === 0")
+        assert install.is_visible() and guide.is_visible() and apk.is_visible()
+        assert release['sha256'] == p.locator('#pwaApkChecksum').text_content()
+        assert 'подтвердите установку' in p.locator('#pwaApkStatus').inner_text()
+        # A double-tap must not trigger another download.
+        apk.tap(force=True)
+        assert requests.count(release['url']) == 1
+        p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:true}}))")
+        assert not install.is_visible() and not apk.is_visible()
+    else:
+        # Chrome retains the deferred native prompt. APK is offered only as
+        # an explicit fallback inside the help dialog.
+        p.evaluate('offer()')
+        install.tap()
+        assert p.evaluate("calls.length === 1") and release['url'] not in requests
+        p.evaluate("finish({outcome:'dismissed'})")
+        guide.wait_for()
+        apk.wait_for()
+        with p.expect_download() as downloaded:
+            apk.tap()
+        assert downloaded.value.path().read_bytes() == data and install.is_visible()
+    assert not errors, errors
+    ctx.close()
+    server.shutdown()
+    server.server_close()
+    print('APK acquisition OK:', ua, metadata, primary, hidden, flush=True)
+
+
 if __name__ == '__main__':
     with sync_playwright() as pw:
         engine = getattr(pw, sys.argv[1])
@@ -133,4 +244,13 @@ if __name__ == '__main__':
         page.close()
         for brand, ua in PROFILES.items():
             simulate(b, brand, ua)
+        for brand in ('Mi Browser','Яндекс Браузер'):
+            simulate_apk(b,PROFILES[brand],signed=True)
+        linux_tablet='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 '
+        simulate_apk(b,linux_tablet+'YaBrowser/26.0')
+        simulate_apk(b,linux_tablet+'MiuiBrowser/17.0')
+        simulate_apk(b,PROFILES['Chrome'],primary=False)
+        simulate_apk(b,PROFILES['Mi Browser'],metadata='missing')
+        simulate_apk(b,PROFILES['Яндекс Браузер'],metadata='bad')
+        simulate_apk(b,ANDROID+'UROVIAAndroid/1.0.0',hidden=True)
         b.close()
