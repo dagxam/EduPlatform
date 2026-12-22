@@ -24,10 +24,12 @@ jobs:
           "$RUNNER_TEMP/pwa/bin/pip" install playwright==1.62.0
           echo "$RUNNER_TEMP/pwa/bin" >> "$GITHUB_PATH"
       - name: Desktop Chrome install, relaunch, uninstall and reinstall on localhost
-        run: python3 .github/tests/pwa-desktop-install.py
+        run: xvfb-run -a python3 .github/tests/pwa-desktop-install.py
       - name: Chrome and Edge desktop engines with simulated mobile events
+        if: ${{ !cancelled() }}
         run: |
           python3 .github/tests/pwa-browser.py chromium "$(command -v google-chrome)"
           python3 .github/tests/pwa-browser.py chromium "$(command -v microsoft-edge)"
       - name: Tablet layout and gestures with simulated data
+        if: ${{ !cancelled() }}
         run: CHROME_BIN="$(command -v google-chrome)" python3 .github/tests/cabinet-tablet-browser.py
