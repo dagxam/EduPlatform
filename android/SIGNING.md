@@ -18,7 +18,7 @@
    его отпечатка (без пробелов и двоеточий) в `android/release-certificate.sha256`.
    Для новой версии это не меняется. Не записывайте отпечаток, просто взятый
    из неподтверждённого APK.
-3. Из `android/` запустите `./gradlew :app:lintRelease :app:assembleRelease`.
+3. Из `android/` запустите `bash ./gradlew :app:lintRelease :app:assembleRelease`.
    На Windows используйте `gradlew.bat`. Результат `app-release-unsigned.apk`
    **ещё нельзя устанавливать или распространять**. В Android SDK Build Tools
    35.0.0: `zipalign -c -P 16 4 app-release-unsigned.apk`, затем

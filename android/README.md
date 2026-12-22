@@ -1,7 +1,7 @@
 # UROVIA Android
 Native entry point with Android System WebView. Opens the official HTTPS origin
 `https://urovia.ru/`, not a browser shortcut. Package `ru.urovia.app`.
-Build with JDK 17, Gradle 8.9, Android SDK 35: `gradle :app:lintRelease :app:assembleRelease`.
+Build with JDK 17, Gradle 8.9, Android SDK 35: `bash ./gradlew :app:lintRelease :app:assembleRelease` from `android/` (Windows: `gradlew.bat`).
 The release output is unsigned until the official project key is applied.
 Do not publish debug builds or ephemeral signatures; store the long-term key and
 its password outside the repository. No third-party SDK, native bridges,
