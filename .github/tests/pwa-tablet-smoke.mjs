@@ -19,7 +19,7 @@ assert(manifest.icons.some(icon => icon.sizes === '192x192' && icon.type === 'im
 assert(manifest.icons.some(icon => icon.sizes === '512x512' && icon.type === 'image/png'));
 assert(manifest.icons.some(icon => icon.purpose === 'maskable'));
 for (const html of [login, index]) {
-  assert(/manifest\.webmanifest\?v=\d+/.test(html), 'manifest must be versioned on all entry points');
+  assert(html.includes('rel="manifest" href="/manifest.webmanifest"'),'one stable manifest URL for both entry points and related application');
   assert(/pwa\.js\?v=\d+/.test(html), 'PWA handler must be versioned on all entry points');
   assert(/pwa\.css\?v=\d+/.test(html), 'PWA styles must be versioned on all entry points');
 }
@@ -85,3 +85,5 @@ assert(appCss.includes('#resultsStudentLeaders .result-leader-copy>b'));
 assert(appCss.includes('background:#19734a;color:#fff'));
 assert(appCss.includes('background:#f3cb50;color:#503700'));
 assert(appCss.includes('background:#b92936;color:#fff'));
+
+assert(appCss.includes('container:cabinet-bar / inline-size'));

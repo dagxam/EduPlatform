@@ -39,7 +39,10 @@
     !/chrome|crios|fxios|edgios|yabrowser|opr|opera|android/i.test(navigator.userAgent);
 
   // Android desktop mode may report Linux even in Client Hints.
-  const isMiBrowser = () => /miui\s*browser|mibrowser|xiaomi\s*browser/i.test(navigator.userAgent || '');
+  const browserIdentity = () => [navigator.userAgent || '',
+    ...(Array.isArray(navigator.userAgentData?.brands) ? navigator.userAgentData.brands.map(entry=>entry.brand || '') : [])
+  ].join(' ');
+  const isMiBrowser = () => /(?:miui|mi|xiaomi)[\s_-]*browser/i.test(browserIdentity());
   const isSamsungInternet = () => /samsungbrowser/i.test(navigator.userAgent || '');
   const isAndroid = () =>
     /android/i.test(String(navigator.userAgentData?.platform || '')) ||
@@ -52,7 +55,7 @@
     window.matchMedia('(pointer: coarse)').matches ||
     window.matchMedia('(any-pointer: coarse)').matches;
   const supportsWebInstall = () => typeof navigator.install === 'function';
-  const isYandex = () => /yabrowser/i.test(navigator.userAgent);
+  const isYandex = () => /yabrowser|yandex[\s_-]*browser/i.test(browserIdentity());
   const isFirefox = () => /firefox|fxios/i.test(navigator.userAgent);
   const isMac = () => /macintosh|mac os x/i.test(navigator.userAgent) && !isIOS();
   const isWindows = () => /windows/i.test(navigator.userAgent);
@@ -137,6 +140,9 @@
         hint: 'iPhone / iPad'
       };
     }
+    if (offerAndroidInstallOptions() && !deferredInstallPrompt && (!supportsWebInstall() || webInstallBlocked)) {
+      return { label: 'Добавить UROVIA на главный экран', hint: isMiBrowser() ? 'Через меню Mi Browser' : 'Через меню Яндекс Браузера' };
+    }
     if (isAndroid()) {
       return {
         label: 'Установить UROVIA',
@@ -168,21 +174,21 @@
     if (offerAndroidInstallOptions() && isYandex()) {
       return {
         title: 'UROVIA на Android',
-        description: 'Для значка, который открывает UROVIA в Яндекс Браузере, добавьте ярлык через меню браузера.',
+        description: 'Оставайтесь в Яндекс Браузере: значок можно добавить из меню открытой страницы.',
         steps: [
           'Откройте меню браузера (⋮ или ≡) → «Добавить на домашний экран» или «Добавить ярлык на рабочий стол».',
           'В системном окне нажмите «Добавить». Если значок уже есть, создавать ещё один не нужно.'
         ],
-        note: 'Ярлык открывает сайт в новой вкладке Яндекс Браузера. Это не отдельное приложение.'
+        note: 'Откройте UROVIA с нового значка. От версии Яндекс Браузера и режима добавления зависит, откроется сайт во вкладке или в отдельном окне.'
       };
     }
     if (isMiBrowser()) {
       return {
         title: 'UROVIA в Mi Browser',
-        description: 'Если системное окно установки не открылось, проверьте, есть ли добавление ярлыка в меню вашей версии Mi Browser.',
+        description: 'Оставайтесь в Mi Browser. Откройте меню самой страницы urovia.ru, а не настройки рабочего стола.',
         steps: [
-          'Откройте меню Mi Browser. Если есть «Добавить на главный экран» или «Ярлык», выберите его и подтвердите добавление.',
-          'Если после подтверждения значка нет, проверьте в настройках планшета, разрешено ли этому браузеру создавать ярлыки на рабочем столе.'
+          'Если в меню Mi Browser есть «Добавить на главный экран» или «Ярлык», выберите этот пункт, затем «Главный экран», если появляется выбор места.',
+          'Подтвердите добавление и откройте UROVIA с главного экрана. Если такого пункта в меню нет, эта версия может не предоставлять создание ярлыка.'
         ],
         note: 'Доступность ярлыков зависит от версии Mi Browser и настроек устройства. Страница не может создать значок вместо браузера.'
       };
@@ -315,6 +321,7 @@
     const confirm = document.getElementById('pwaInstallConfirmed');
     const options = offerAndroidInstallOptions();
     document.getElementById('pwaAndroidOptions')?.classList.toggle('hidden', !options);
+    refreshNativeGuideAction();
     if (confirm) {
       // Do not mistake this for an actionable install button after a failed handoff.
       confirm.classList.toggle('hidden', options);
@@ -324,6 +331,18 @@
     if (focus) document.getElementById('pwaGuideClose')?.focus();
   }
 
+  function refreshNativeGuideAction() {
+    const action = document.getElementById('pwaNativeGuideAction');
+    const status = document.getElementById('pwaNativeGuideStatus');
+    if (!action || !status) return;
+    const ready = !!deferredInstallPrompt || (supportsWebInstall() && !webInstallBlocked);
+    action.classList.toggle('hidden', !offerAndroidInstallOptions() || !ready || !!pendingInstall);
+    action.disabled = !ready || !!pendingInstall;
+    status.textContent = pendingInstall ? 'Запрос передан браузеру. Если окна нет, используйте меню по инструкции.'
+      : (ready ? 'Браузер предлагает установку на этом устройстве.'
+               : 'Сейчас браузер не передал сайту кнопку системной установки. Используйте его меню по инструкции выше.');
+  }
+
   function refreshInstallButton() {
     const button = document.getElementById('pwaInstallButton');
     if (!button) return;
@@ -331,6 +350,7 @@
     const installed = standalone || installedThisSession || relatedPwaInstalled;
 
     document.documentElement.classList.toggle('pwa-standalone', standalone);
+    refreshNativeGuideAction();
     const copy = installButtonCopy();
     button.classList.toggle('hidden', installed || !!updateOnly());
     button.disabled = installed || !!updateOnly() || !!pendingInstall;
@@ -340,7 +360,7 @@
     button.innerHTML =
       '<span class="pwa-install-icon" aria-hidden="true">↓</span>' +
       '<span class="pwa-install-copy"><span>' + copy.label + '</span><small>' + copy.hint + '</small></span>';
-    button.setAttribute('aria-label', copy.label + ' как приложение');
+    button.setAttribute('aria-label', copy.label);
     if (pendingInstall && !installed) {
       button.classList.add('pwa-installing');
       button.innerHTML = '<span class="pwa-install-icon" aria-hidden="true">…</span>' +
@@ -431,9 +451,12 @@
       '<p id="pwaGuideDescription"></p><ol id="pwaGuideSteps"></ol>' +
       '<p class="pwa-guide-note" id="pwaGuideNote"></p>' +
       '<div id="pwaAndroidOptions" class="pwa-android-options hidden">' +
-      '<strong>Нужно отдельное приложение?</strong>' +
+      '<p id="pwaNativeGuideStatus" aria-live="polite"></p>' +
+      '<button type="button" class="hidden" id="pwaNativeGuideAction">Установить в этом браузере</button>' +
+      '<details><summary>На Redmi не появился значок?</summary><p>В настройках устройства найдите «Ярлыки на главном экране» или «Ярлыки рабочего стола». В дополнительных разрешениях разрешите создание ярлыков только выбранному браузеру. Названия зависят от версии HyperOS или MIUI. Затем повторите добавление через меню браузера.</p></details>' +
+      '<details><summary>Другой способ: через Chrome</summary>' +
       '<a id="pwaOpenChrome" href="intent://urovia.ru/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Furovia.ru%2Flogin.html%23android-install-help;end" rel="noreferrer">Открыть UROVIA в Chrome</a>' +
-      '<small>В Chrome нажмите «Установить UROVIA». Если переход заблокирован, откройте Chrome вручную и введите <b>urovia.ru</b>. Адреса личных страниц при переходе не передаются.</small></div>' +
+      '<small>В Chrome нажмите «Установить UROVIA». Если переход заблокирован, откройте Chrome вручную и введите <b>urovia.ru</b>. Адреса личных страниц при переходе не передаются.</small></details></div>' +
       '<div class="pwa-guide-actions">' +
       '<button class="pwa-guide-confirm" type="button" id="pwaInstallConfirmed">Уже установлено ✓</button>' +
       '<button class="pwa-ios-ok" type="button" id="pwaGuideDone">Закрыть</button>' +
@@ -442,7 +465,7 @@
     (document.getElementById('pwaLoginMount') || document.body).append(install);
     document.body.append(update, guide);
 
-    install.addEventListener('click', async () => {
+    const requestInstall = async () => {
       if (pendingInstall) return;
       if (isStandalone() || installedThisSession || relatedPwaInstalled) {
         refreshInstallButton();
@@ -486,7 +509,11 @@
       }
 
       showInstallGuide();
-    });
+    };
+    install.addEventListener('click', requestInstall);
+    // A real browser event can arrive after this dialog opens. The new
+    // affordance must be reachable here without leaving the current browser.
+    document.getElementById('pwaNativeGuideAction')?.addEventListener('click', requestInstall);
 
     const closeGuide = () => guide.classList.add('hidden');
     document.getElementById('pwaGuideClose')?.addEventListener('click', closeGuide);
@@ -637,8 +664,11 @@
   }
 
   window.addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    if (isStandalone()) return;
+    if (isStandalone() || typeof event.prompt !== 'function') return;
+    // Some mobile forks keep the automatic native banner but not a usable
+    // deferred dialog. Preserve the browser's own install choice on these.
+    // Custom UI may still use the real, one-shot event on a subsequent tap.
+    if (!offerAndroidInstallOptions() || assessmentActive || assessmentUiVisible() || updateOnly()) event.preventDefault();
     // A fresh native prompt is authoritative evidence that this browser
     // currently considers the PWA installable (for example after uninstall).
     installStateRevision++;

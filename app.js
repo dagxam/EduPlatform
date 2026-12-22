@@ -602,12 +602,20 @@ async function loadSchools() {
       fixedSchoolName.textContent = 'Школа недоступна';
     }
     throw error;
+  } finally {
+    syncHeaderSchool(selector);
   }
+}
+
+function syncHeaderSchool(selector) {
+  const display = document.getElementById('cabinetSchoolValue');
+  if (display && selector) display.textContent = selector.selectedOptions[0]?.textContent || 'Выберите школу';
 }
 
 async function selectSchool(schoolId) {
   const selector = document.getElementById('schoolSelector');
   const selectedId = Number(schoolId);
+  syncHeaderSchool(selector);
   if (selector) selector.disabled = true;
 
   try {

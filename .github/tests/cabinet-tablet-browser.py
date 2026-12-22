@@ -125,11 +125,56 @@ def vendor_install(browser):
         action=page.locator('#pwaOpenChrome')
         # This is a fixed public destination activated only by an ordinary user click.
         # This desktop runner cannot verify that an Android app actually handles it.
+        assert not action.is_visible(), 'Never suggest switching browsers as the primary action'
+        page.get_by_text('На Redmi не появился значок?',exact=True).click()
+        assert 'создание ярлыков' in guide.inner_text()
+        page.get_by_text('Другой способ: через Chrome',exact=True).click()
         assert action.is_visible() and action.get_attribute('href').startswith('intent://urovia.ru/#Intent;scheme=https;package=com.android.chrome;')
         page.locator('#pwaGuideDone').tap()
         assert not guide.is_visible() and p.is_visible()
         ctx.close()
         print('Login -> vendor install path OK',suffix)
+def toolbar(browser):
+    school='МБОУ «Демонстрационная гимназия №17 имени почётного учителя города»'
+    for role,platform in [('admin',True),('admin',False),('teacher',False),('student',False)]:
+        c=browser.new_context(viewport={'width':1280,'height':800},has_touch=True,is_mobile=True,service_workers='block',locale='ru-RU')
+        c.route('**/*',fixture)
+        p=c.new_page()
+        p.route('**/api/auth/me.php',lambda r:r.fulfill(json={'authenticated':True,'user':{
+          'id':9,'role':role,'is_platform_admin':int(platform),'can_teach':role!='student',
+          'can_manage_school':role=='admin','first_name':'Александра','last_name':'Демонстрационная'}}))
+        p.route('**/api/schools/list.php',lambda r:r.fulfill(json={'ok':True,'is_platform_admin':platform,'active_school_id':2,
+          'schools':[{'id':2,'name':school},{'id':3,'name':'Вторая учебная школа'}]}))
+        p.goto('https://urovia.test/');p.wait_for_selector('html:not(.auth-pending)')
+        if role!='student':
+            p.locator('#sidebar [data-view="results"]').click()
+            p.wait_for_function("(s)=>document.querySelector(s).textContent.includes('гимназия')",
+                                arg='#cabinetSchoolValue' if platform else '#fixedSchoolName')
+        controls=['#notificationsBtn','#headerProfileOpen','#logoutBtn']
+        if role!='student':controls+=['#createTaskBtn']
+        if platform:controls+=['#createSchoolBtn','#schoolSelector']
+        for w,h in [(1600,900),(1280,800),(1200,750),(1024,640),(800,1280),(683,427),(390,844),(320,568)]:
+            p.set_viewport_size({'width':w,'height':h})
+            p.evaluate('new Promise(requestAnimationFrame)')
+            p.locator('.main').evaluate('(m)=>m.scrollTop=0')
+            for selector in controls:
+                ok=p.locator(selector).evaluate("""e=>{
+                   const r=e.getBoundingClientRect(),b=e.closest('.topbar').getBoundingClientRect();
+                   const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                   return r.width>=32 && r.height>=32 && r.left>=b.left-1 && r.right<=b.right+1
+                     && r.top>=Math.max(0,b.top)-1 && r.bottom<=b.bottom+1 && (hit===e || e.contains(hit));
+                }""")
+                assert ok,(role,platform,w,h,selector,'offscreen, clipped or covered')
+            if role!='student':
+                assert p.locator('#cabinetSchoolValue' if platform else '#fixedSchoolName').evaluate('(e)=>e.scrollWidth<=e.clientWidth+1')
+            assert p.evaluate("document.querySelector('.main').scrollWidth<=document.querySelector('.main').clientWidth+1")
+        if platform:
+            p.locator('#schoolSelector').select_option('3')
+            p.wait_for_function("document.querySelector('#cabinetSchoolValue').textContent==='Вторая учебная школа'")
+            p.locator('#createSchoolBtn').click();assert p.locator('#schoolModal').is_visible()
+        c.close()
+    print('Toolbar: all authorized controls reachable for 4 roles at 8 sizes; native school picker and modal OK',flush=True)
+
 with sync_playwright() as pw:
     chrome=os.environ.get('CHROME_BIN') or shutil.which('chromium') or shutil.which('google-chrome')
     b=pw.chromium.launch(executable_path=chrome,args=['--no-sandbox'])
@@ -137,4 +182,5 @@ with sync_playwright() as pw:
         run(b,W,H,S)
     desktop(b)
     vendor_install(b)
+    toolbar(b)
     b.close()
