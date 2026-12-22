@@ -104,6 +104,7 @@ function applyBranding(branding=null){
 
 
 function showState(name){
+  document.body.dataset.authState=name;
   document.querySelector('.auth-card')?.classList.toggle('connect-open',name==='connect');
   Object.values(states).forEach(el=>el?.classList.add('hidden'));
   states[name]?.classList.remove('hidden');

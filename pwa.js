@@ -34,12 +34,33 @@
     /safari/i.test(navigator.userAgent) &&
     !/chrome|crios|fxios|edgios|yabrowser|opr|opera|android/i.test(navigator.userAgent);
 
-  const isAndroid = () => /android/i.test(navigator.userAgent);
+  // Android desktop mode may report Linux even in Client Hints.
+  const isMiBrowser = () => /miui\s*browser|mibrowser|xiaomi\s*browser/i.test(navigator.userAgent || '');
+  const isSamsungInternet = () => /samsungbrowser/i.test(navigator.userAgent || '');
+  const isAndroid = () =>
+    /android/i.test(String(navigator.userAgentData?.platform || '')) ||
+    /android/i.test(String(navigator.platform || '')) ||
+    /android|redmi|xiaomi/i.test(navigator.userAgent || '') ||
+    isMiBrowser() || isSamsungInternet();
+  // Touch does not identify an OS; use neutral guidance for an ambiguous device.
+  const isTouchDevice = () =>
+    Number(navigator.maxTouchPoints || 0) > 0 ||
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.matchMedia('(any-pointer: coarse)').matches;
   const supportsWebInstall = () => typeof navigator.install === 'function';
   const isYandex = () => /yabrowser/i.test(navigator.userAgent);
   const isFirefox = () => /firefox|fxios/i.test(navigator.userAgent);
   const isMac = () => /macintosh|mac os x/i.test(navigator.userAgent) && !isIOS();
   const isWindows = () => /windows/i.test(navigator.userAgent);
+  const isEdge = () => /(?:edg|edge)\//i.test(navigator.userAgent || '');
+  const isOpera = () => /(?:opr|opera)\//i.test(navigator.userAgent || '');
+  const isChrome = () => /chrome\//i.test(navigator.userAgent || '') && !isEdge() && !isOpera() && !isYandex() && !isSamsungInternet() && !isMiBrowser();
+  const windowsShortcut = 'Для обычного ярлыка: рабочий стол Windows → правой кнопкой → «Создать» → «Ярлык», адрес https://urovia.ru/.';
+  const desktopShortcut = () => isEdge()
+    ? 'После установки: edge://apps → «Сведения» о UROVIA → «Создать ярлык на рабочем столе».'
+    : isChrome()
+      ? 'После установки: chrome://apps → правой кнопкой на UROVIA → «Создать ярлык» → рабочий стол.'
+      : windowsShortcut;
 
   function clearLegacyInstalledFlag() {
     try { window.localStorage.removeItem(LEGACY_INSTALLED_KEY); } catch {}
@@ -111,7 +132,7 @@
     }
     return {
       label: 'Установить UROVIA',
-      hint: 'Приложение'
+      hint: isTouchDevice() ? 'Приложение или ярлык' : 'Приложение'
     };
   }
 
@@ -131,32 +152,102 @@
         note: 'iOS не разрешает сайту установить приложение автоматически. После подтверждения ниже кнопка «Установить UROVIA» исчезнет.'
       };
     }
+    if (isAndroid() && isYandex()) {
+      return {
+        title: 'UROVIA на Android',
+        description: 'В Яндекс Браузере можно добавить ярлык UROVIA на домашний экран.',
+        steps: [
+          'Откройте меню браузера (⋮ или ≡) → «Добавить на домашний экран» или «Добавить ярлык на рабочий стол».',
+          'Нажмите «Добавить». Для отдельного приложения используйте Chrome.'
+        ],
+        note: 'Ярлык Яндекс Браузера открывает сайт в новой вкладке.'
+      };
+    }
+    if (isAndroid() && isSamsungInternet()) {
+      return {
+        title: 'UROVIA на Android',
+        description: 'В Samsung Internet откройте меню браузера и выберите добавление на главный экран.',
+        steps: [
+          'Выберите «Добавить на главный экран» и подтвердите добавление UROVIA.',
+          'Если на экране есть значок установки сайта, можно использовать и его.'
+        ],
+        note: 'Если пункта нет, откройте urovia.ru в Chrome и нажмите «Установить UROVIA».'
+      };
+    }
     if (isAndroid()) {
       return {
         title: 'UROVIA на Android',
         description: isYandex()
           ? 'Если системное окно не появилось, установите UROVIA через меню Яндекс Браузера.'
-          : 'UROVIA устанавливается прямо из браузера и на Android выглядит как обычное приложение: со своей иконкой и отдельным окном. APK-файл для этого не требуется.',
+          : 'Установите UROVIA или добавьте её ярлык на главный экран. APK-файл для этого не требуется.',
         steps: [
           'Если появилось системное окно, нажмите «Установить».',
           'Если окна нет, откройте меню браузера (⋮ или ≡).',
-          'Выберите «Установить приложение» или «Добавить на главный экран» и подтвердите.',
-          'После установки UROVIA появится среди приложений Android и кнопка установки исчезнет.'
+          'Выберите «Установить приложение», «Установить и создать ярлык» или «Добавить на главный экран» и подтвердите.',
+          'Если такого пункта нет, откройте urovia.ru в Chrome и нажмите «Установить UROVIA».'
         ],
-        note: 'Лучше использовать актуальный Chrome или другой Chromium-браузер, который поддерживает установку PWA.'
+        note: 'В Chrome также можно использовать меню ⋮ → «Установить и создать ярлык». Ярлык открывает сайт, а приложение — отдельное окно.'
+      };
+    }
+
+    if (isTouchDevice()) {
+      return {
+        title: 'Установка UROVIA',
+        description: 'Откройте меню браузера (⋮ или ≡), чтобы установить UROVIA или создать ярлык.',
+        steps: [
+          isYandex()
+            ? 'В Яндекс Браузере на Android: «Добавить на домашний экран» или «Добавить ярлык на рабочий стол».'
+            : 'На планшете выберите «Установить приложение» или «Добавить на главный экран».',
+          'Если пункта нет, откройте urovia.ru в Chrome и нажмите «Установить UROVIA».',
+          ...(isWindows() ? [isYandex()
+            ? 'На Windows: Умная строка → «Установить как приложение»; в настройках включите «Добавить ярлык».'
+            : isFirefox()
+              ? 'В Windows Firefox: значок веб-приложения в адресной строке, если доступен.'
+              : 'На Windows также доступно меню Chrome / Edge или значок установки в адресной строке.', desktopShortcut()] : [])
+        ],
+        note: 'Доступные варианты зависят от браузера. Сайт не может вызвать недоступный системный диалог.'
+      };
+    }
+
+    if (isYandex()) {
+      return {
+        title: 'UROVIA в Яндекс Браузере',
+        description: 'На компьютере откройте UROVIA и установите через меню браузера.',
+        steps: [
+          'В Умной строке выберите «Установить как приложение».',
+          'Выберите отдельное окно и включите в настройках «Добавить ярлык».'
+        ],
+        note: 'Если установка недоступна, попробуйте Chrome или Edge.'
       };
     }
 
     if (isFirefox()) {
       return {
-        title: 'UROVIA на компьютере',
-        description: 'Firefox на компьютере не поддерживает системную установку PWA через сайт.',
-        steps: [
-          'Для отдельного приложения откройте urovia.ru в Chrome, Edge или другом Chromium-браузере.',
-          'Нажмите «Установить UROVIA» и подтвердите системную установку.',
-          'Если нужен только ярлык Firefox, используйте средства браузера или операционной системы для создания ярлыка сайта.'
+        title: 'UROVIA в Firefox',
+        description: isWindows()
+          ? 'Веб-приложения доступны в Firefox для Windows с версии 143 (для версии из Microsoft Store — с 150).'
+          : 'Веб-приложения Firefox доступны только в Windows.',
+        steps: isWindows() ? [
+          'Если в адресной строке есть значок веб-приложения, нажмите его. UROVIA откроется в своём окне, ярлык появится в меню «Пуск».',
+          'Ярлык установленного приложения можно перетащить из меню «Пуск» на рабочий стол.',
+          windowsShortcut
+        ] : [
+          'Для отдельного приложения откройте urovia.ru в Chrome или Edge.',
+          'Для ярлыка сайта воспользуйтесь средствами браузера или компьютера.'
         ],
-        note: 'Создать системный ярлык на рабочем столе без подтверждения пользователя сайт не может.'
+        note: 'Если значок веб-приложения отсутствует, используйте обычный ярлык или установите через Chrome / Edge.'
+      };
+    }
+
+    if (isOpera() && isWindows()) {
+      return {
+        title: 'UROVIA в Opera',
+        description: 'Если Opera предлагает установку сайта как приложения, подтвердите её. Иначе можно создать обычный ярлык.',
+        steps: [
+          windowsShortcut,
+          'Для отдельного приложения без адресной строки используйте Chrome / Edge.'
+        ],
+        note: 'Сайт не может сам создать ярлык Windows без участия пользователя.'
       };
     }
 
@@ -166,10 +257,12 @@
       steps: [
         isMac() && isSafari()
           ? 'В Safari откройте «Файл» → «Добавить в Dock».'
-          : 'В Chrome / Edge / Яндекс Браузере используйте «Установить приложение» в меню или значок установки в адресной строке.',
+          : isEdge()
+            ? 'В Edge нажмите значок установки в адресной строке или меню ⋯ → «Дополнительные инструменты» → «Приложения» → «Установить этот сайт как приложение».'
+            : 'В Chrome выберите установку приложения в меню или нажмите значок установки в адресной строке.',
         'Подтвердите установку UROVIA.',
         isWindows()
-          ? 'После установки UROVIA появится среди приложений Windows. Если браузер предлагает создание ярлыка на рабочем столе — включите эту опцию; иначе ярлык можно создать из установленного приложения средствами Windows.'
+          ? desktopShortcut()
           : 'После установки UROVIA появится среди приложений системы; при необходимости закрепите её в Dock/панели или создайте ярлык средствами ОС.'
       ],
       note: 'Браузер и операционная система сами решают, создавать ли ярлык на рабочем столе. Сайт не может сделать это без системного подтверждения.'
@@ -258,7 +351,8 @@
       '<button class="pwa-ios-ok" type="button" id="pwaGuideDone">Закрыть</button>' +
       '</div></div>';
 
-    document.body.append(install, update, guide);
+    (document.getElementById('pwaLoginMount') || document.body).append(install);
+    document.body.append(update, guide);
 
     install.addEventListener('click', async () => {
       if (isStandalone()) {
