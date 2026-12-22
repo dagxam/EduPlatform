@@ -8,10 +8,10 @@ function fixture(policy){
  target(w);target(d);
  w.setTimeout=(fn,ms)=>{jobs.set(++id,{fn,at:now+ms});return id;};w.clearTimeout=i=>jobs.delete(i);
  const fetch=async (url,opts)=>{events.push([url,JSON.parse(opts.body)]);return {ok:true,json:async()=>({ok:true,active:true,terminated:false})};};
- const s=new Function('window','document','fetch',source+';return AttemptSecurity;')(w,d,fetch);
+ const s=new Function('window','document','fetch','Date',source+';return AttemptSecurity;')(w,d,fetch,{now:()=>now});
  s.start({attemptId:1,focusPolicy:policy,onLocked:x=>locks.push(x)});
  const advance=ms=>{now+=ms;for(const [i,job] of [...jobs])if(job.at<=now){jobs.delete(i);job.fn();}};
- return {s,w,d,advance,locks,events};
+ return {s,w,d,advance,locks,events,suspend:ms=>{now+=ms;}};
 }
 let x=fixture('allow');x.d.hidden=true;x.d.fire('visibilitychange');x.advance(9000);x.w.fire('pagehide',{persisted:false});assert.equal(x.locks.length,0);
 x=fixture('strict');x.d.hasFocus=()=>false;x.w.fire('blur');x.advance(6000);assert.equal(x.locks.length,0,'visible keyboard blur must not terminate');
@@ -19,6 +19,9 @@ x.d.hidden=true;x.d.fire('visibilitychange');x.advance(2000);x.d.hidden=false;x.
 x.w.fire('pagehide',{persisted:true});assert.equal(x.locks.length,0,'bfcache');
 x.d.hidden=true;x.d.fire('visibilitychange');x.advance(6000);assert.deepEqual(x.locks,['hidden']);
 x=fixture('strict');x.w.fire('pagehide',{persisted:false});assert.deepEqual(x.locks,['pagehide']);
+// Simulate a phone minimizing the webview and freezing JS timers completely.
+x=fixture('strict');x.d.hidden=true;x.d.fire('visibilitychange');x.suspend(9000);x.d.hidden=false;x.d.fire('visibilitychange');assert.deepEqual(x.locks,['hidden'],'a suspended timer must not allow the strict attempt to resume');assert(x.events.some(e=>e[1].event_type==='hidden_pending'),'server must receive the pending hidden state immediately');
+x=fixture('allow');x.d.hidden=true;x.d.fire('visibilitychange');x.suspend(9000);x.d.hidden=false;x.d.fire('visibilitychange');assert.equal(x.locks.length,0,'ordinary mode may remain in background');
 const extract=(name,next)=>app.slice(app.indexOf('function '+name+'('),app.indexOf('function '+next+'('));
 const parse=new Function(extract('uroviaUtcDate','resultDateTime')+'return uroviaUtcDate;')();
 assert.equal(parse('2026-11-26 22:30:00').toISOString(),'2026-11-26T22:30:00.000Z');

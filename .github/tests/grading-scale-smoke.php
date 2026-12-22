@@ -40,6 +40,18 @@ grading_scale_assert(grade_from_percent(60, $custom) === '3', 'custom 3 boundary
 grading_scale_assert(grade_from_percent(78, $custom) === '4', 'custom 4 boundary broken');
 grading_scale_assert(grade_from_percent(92, $custom) === '5', 'custom 5 boundary broken');
 
+require dirname(__DIR__,2).'/api/results/_helpers.php';
+$pdo=new PDO('sqlite::memory:',null,null,[PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+$pdo->exec('CREATE TABLE schools(id INTEGER PRIMARY KEY,grade_5_min INTEGER,grade_4_min INTEGER,grade_3_min INTEGER);CREATE TABLE assignments(id INTEGER PRIMARY KEY, school_id INTEGER);CREATE TABLE attempts (grade TEXT,published_grade TEXT,score REAL,max_score REAL,percent REAL,published_score REAL,published_percent REAL);INSERT INTO schools VALUES(123,92,78,60);INSERT INTO assignments VALUES(1,123)');
+$stored = ['assignment_id'=>1,'score'=>8.5,'max_score'=>10,'percent'=>85,'grade'=>'5','published_score'=>null];
+grading_scale_assert(result_display_payload($stored,$pdo)['grade']==='4','historical automatic grade must use current school scale');
+$pdo->exec("INSERT INTO attempts VALUES('5',NULL,8.5,10,85,NULL,NULL),('2','3',8.5,10,85,9.5,95)");
+$projection=attempt_result_grade_sql($custom);
+$grades=$pdo->query("SELECT $projection AS grade FROM attempts AS at ORDER BY rowid")->fetchAll(PDO::FETCH_COLUMN);
+grading_scale_assert(array_map('strval',$grades)===['4','3'],'aggregate SQL must match individual historical/override grades');
+$stored['published_score']=9.5; $stored['published_percent']=95; $stored['published_grade']='3';
+grading_scale_assert(result_display_payload($stored,$pdo)['grade']==='3','published teacher correction must prevail identically in all views');
+
 $root = dirname(__DIR__, 2);
 $settings = file_get_contents($root . '/api/school/settings.php');
 $scaleApi = file_get_contents($root . '/api/school/grading-scale.php');
@@ -86,16 +98,13 @@ grading_scale_assert(
     'frontend does not use the current school grade scale'
 );
 grading_scale_assert(
-    str_contains($analytics, 'grade_5_min')
-        && str_contains($analytics, 'NULLIF(at.grade')
+    str_contains($analytics, 'attempt_result_grade_sql(')
         && !str_contains($analytics, '>= 90 THEN 5')
         && !str_contains($analytics, '>= 75 THEN 4'),
     'leaderboard analytics still uses the old hard-coded scale'
 );
 grading_scale_assert(
-    str_contains($dashboard, '$grade5Min')
-        && str_contains($dashboard, '$grade4Min')
-        && str_contains($dashboard, '$grade3Min')
+    str_contains($dashboard, 'attempt_result_grade_sql(')
         && !str_contains($dashboard, '>= 90 THEN 5')
         && !str_contains($dashboard, '>= 75 THEN 4'),
     'teacher dashboard still uses the old hard-coded scale'
