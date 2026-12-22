@@ -11969,3 +11969,66 @@ body.school-staff-subscription-ui #subscription .subscription-plans{max-width:11
 @media screen and (max-width:900px), screen and (orientation:portrait) and (max-width:1050px){
   .cabinet-root body.sidebar-open .app-shell>.main{overflow-y:hidden}
 }
+
+/* Cabinet toolbar fits the *content pane*, not the whole tablet (the sidebar
+   can take 282px). Never center overflowing wrapped actions in a fixed height. */
+@media screen {
+  .cabinet-root .main > .topbar{
+    display:block;height:auto!important;min-height:0!important;
+    padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))!important;
+    container:cabinet-bar / inline-size;
+  }
+  .cabinet-toolbar,.cabinet-heading,.cabinet-toolbar .top-actions,.cabinet-context{display:flex;align-items:center;min-width:0;gap:8px}
+  .cabinet-toolbar{flex-wrap:wrap;justify-content:space-between}
+  .cabinet-heading{flex:1 1 11rem}
+  .cabinet-toolbar .topbar-title{min-width:0;margin:0}
+  .cabinet-toolbar .topbar-title :is(h1,p){overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  .cabinet-toolbar .top-actions{flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end}
+  .cabinet-context{flex:1 1 22rem;flex-wrap:wrap;justify-content:flex-end}
+  .cabinet-toolbar .school-switcher,.cabinet-toolbar .fixed-school-badge{flex:1 1 10rem;min-width:0;max-width:22rem}
+  .cabinet-toolbar .fixed-school-badge{min-height:44px}
+  .cabinet-toolbar .fixed-school-badge strong,.cabinet-toolbar .top-profile .profile-copy :is(strong,span){
+    white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.2
+  }
+  .cabinet-school-picker{
+    position:relative;display:grid;align-content:center;flex:1;min-width:0;min-height:44px;
+    padding:5px 25px 5px 11px;border:1px solid #dfe5eb;border-radius:10px;background:#fff;
+    color:#33404d;font-size:12px;line-height:1.2;font-weight:700;overflow-wrap:anywhere;
+  }
+  .cabinet-school-caption{font-size:9px;letter-spacing:.07em;color:#687584;text-transform:uppercase}
+  .cabinet-school-picker::after{content:"▾";position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none}
+  .cabinet-school-picker:focus-within{outline:2px solid var(--brand,#1d68f0);outline-offset:2px}
+  .cabinet-toolbar .school-switcher .cabinet-school-picker select{
+    position:absolute;inset:0;width:100%;height:100%;min-width:0;max-width:none;opacity:0;cursor:pointer
+  }
+  .cabinet-toolbar .school-switcher .compact-btn,.cabinet-toolbar .top-profile .logout-btn,
+  .cabinet-toolbar .top-actions #notificationsBtn{display:inline-grid;place-items:center;min-width:44px;min-height:44px;flex-shrink:0}
+  .cabinet-toolbar .top-profile .top-profile-main{min-width:44px;min-height:44px}
+  .cabinet-toolbar .top-profile .profile-copy{display:grid}
+  .cabinet-toolbar .top-profile{max-width:100%}
+  .cabinet-toolbar #createTaskBtn{flex-shrink:0}
+  .cabinet-root .main{scroll-padding-block-start:9rem}
+  @container cabinet-bar (max-width:62rem){
+    .cabinet-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+    .cabinet-heading{grid-area:1/1}
+    .cabinet-toolbar .top-actions{display:contents}
+    .cabinet-toolbar .top-profile{grid-area:1/2}
+    .cabinet-context{grid-area:2/1/3/-1;align-items:stretch}
+    .cabinet-toolbar .school-switcher,.cabinet-toolbar .fixed-school-badge{flex:1 1 8rem;max-width:none}
+    .cabinet-context #notificationsBtn,.cabinet-context #createTaskBtn{align-self:center}
+    .student-session .cabinet-toolbar{grid-template-columns:minmax(0,1fr) auto auto}
+    .student-session .cabinet-context{grid-area:1/2}
+    .student-session .cabinet-toolbar .top-profile{grid-area:1/3}
+  }
+  @container cabinet-bar (max-width:32rem){
+    .cabinet-toolbar{gap:4px 6px}
+    .cabinet-toolbar .top-profile .profile-copy{display:none}
+    .cabinet-toolbar .school-switcher,.cabinet-toolbar .fixed-school-badge{flex-basis:6rem}
+    .cabinet-context{gap:5px}
+    .cabinet-toolbar .top-actions #createTaskBtn{min-width:44px;width:44px;min-height:44px}
+  }
+  @media(max-height:27rem){
+    .cabinet-root .main>.topbar{position:relative}
+    .cabinet-root .main{scroll-padding-block-start:1rem}
+  }
+}

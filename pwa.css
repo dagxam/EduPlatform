@@ -244,3 +244,10 @@ body:has(#pwaUpdateToast:not(.hidden)) #pwaInstallButton{visibility:hidden}
 .pwa-android-options small{line-height:1.45}
 .pwa-android-options a:focus-visible{outline:2px solid #172e4f;outline-offset:3px}
 .pwa-guide-confirm.hidden + .pwa-ios-ok{grid-column:1/-1}
+
+.pwa-android-options #pwaNativeGuideStatus{margin:0;font-size:13px;color:#42546a}
+.pwa-android-options #pwaNativeGuideAction{min-height:44px;border:0;border-radius:8px;padding:8px 12px;background:#155ad2;color:white;font:inherit;font-weight:700;cursor:pointer}
+.pwa-android-options details{border-top:1px solid #d5e0f0}
+.pwa-android-options summary{padding:10px 0;cursor:pointer;font-size:13px;font-weight:700}
+.pwa-android-options details p,.pwa-android-options details small{display:block;color:#42546a;font-size:12px;line-height:1.45}
+.pwa-android-options details>a{margin-bottom:6px}
