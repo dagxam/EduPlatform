@@ -26,6 +26,11 @@
   let updateCheckTimer = null;
   let updateRequested = false;
   let releaseCheckInFlight = false;
+  let androidRelease = null;
+  let androidReleaseLoading = false;
+  let lastAndroidReleaseCheck = 0;
+  let lastApkDownload = 0;
+  let apkDownloadStatus = '';
 
   const modes = ['standalone'];
   const isStandalone = () =>
@@ -45,6 +50,7 @@
     ...(Array.isArray(navigator.userAgentData?.brands) ? navigator.userAgentData.brands.map(entry=>entry.brand || '') : [])
   ].join(' ');
   const isMiBrowser = () => /(?:miui|mi|xiaomi)[\s_-]*browser/i.test(browserIdentity());
+  const isNativeAndroid = () => /(?:^|\s)UROVIAAndroid\/[0-9]+(?:\.[0-9]+){2}(?:\s|$)/.test(navigator.userAgent || '');
   const isSamsungInternet = () => /samsungbrowser/i.test(navigator.userAgent || '');
   const isAndroid = () =>
     /android/i.test(String(navigator.userAgentData?.platform || '')) ||
@@ -75,8 +81,64 @@
       ? 'После установки: chrome://apps → правой кнопкой на UROVIA → «Создать ярлык» → рабочий стол.'
       : windowsShortcut;
 
+  // The installed Android app is separate from the PWA. Mi/Yandex get APK
+  // first when a verified release exists; other Android browsers retain PWA.
+  const offerAndroidApk = () => !isIOS() && !isNativeAndroid() && !isWindows() && !isMac()
+    && (isAndroid() || offerAndroidInstallOptions());
+  const preferAndroidApk = () => !!androidRelease && offerAndroidApk() && offerAndroidInstallOptions();
+  const apkSize = () => (androidRelease.bytes / (1024 * 1024)).toFixed(2) + ' МБ';
+  const canDownloadApk = () => !!androidRelease && offerAndroidApk() && !installSuppressed()
+    && !isStandalone() && !confirmedBy && !pendingInstall;
+
+  function parseAndroidRelease(payload) {
+    if (!payload || payload.package !== 'ru.urovia.app'
+      || typeof payload.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(payload.version)
+      || !Number.isSafeInteger(payload.versionCode) || payload.versionCode < 1
+      || !Number.isSafeInteger(payload.bytes) || payload.bytes < 1
+      || typeof payload.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(payload.sha256)
+      || payload.url !== '/downloads/android/urovia-' + payload.version + '.apk') return null;
+    return Object.freeze({version:payload.version, versionCode:payload.versionCode,
+      url:payload.url, bytes:payload.bytes, sha256:payload.sha256});
+  }
+
+  async function checkAndroidRelease() {
+    if (!offerAndroidApk() || updateOnly() || typeof window.fetch !== 'function'
+      || androidReleaseLoading || Date.now() - lastAndroidReleaseCheck < 60000) return;
+    androidReleaseLoading = true;
+    lastAndroidReleaseCheck = Date.now();
+    // Metadata must be current, same-origin, and never obtained through a redirect.
+    try {
+      const response = await window.fetch('/downloads/android/release.json', {
+        cache:'no-store', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer'
+      });
+      androidRelease = response.ok && (!response.url || response.url === window.location.origin + '/downloads/android/release.json')
+        ? parseAndroidRelease(await response.json()) : null;
+    } catch { androidRelease = null; }
+    finally { androidReleaseLoading = false; refreshInstallButton(); }
+  }
+
+  function downloadAndroidApk(event) {
+    // Must run in the actual user gesture (no async work, redirects, or retries).
+    // Android—not the website—confirms the subsequent APK installation.
+    if (!canDownloadApk() || event?.isTrusted === false || navigator.userActivation?.isActive === false
+      || Date.now() - lastApkDownload < 1500) return;
+    lastApkDownload = Date.now();
+    const link = document.createElement('a');
+    link.href = androidRelease.url;
+    link.download = androidRelease.url.split('/').pop();
+    link.rel = 'noopener noreferrer';
+    link.referrerPolicy = 'no-referrer';
+    document.body.append(link);
+    try { link.click(); }
+    finally { link.remove(); }
+    apkDownloadStatus = 'Загрузка запрошена. Откройте скачанный APK в загрузках браузера и подтвердите установку Android. При запросе разрешите установку только из этого браузера. Сайт не может подтвердить установку.';
+    // Don't move focus away from the browser's own download confirmation.
+    showInstallGuide({focus:false});
+    refreshNativeGuideAction();
+  }
+
   const installAvailable = () => !isIOS() && (!!deferredInstallPrompt || (supportsWebInstall() && !webInstallBlocked));
-  const installSuppressed = () => updateOnly() || assessmentActive || assessmentUiVisible();
+  const installSuppressed = () => isNativeAndroid() || updateOnly() || assessmentActive || assessmentUiVisible();
 
   function clearLegacyInstalledFlag() {
     // Older versions saved manual confirmations, even for plain shortcuts.
@@ -136,6 +198,7 @@
         ? { label: 'Проверяем установку…', hint: 'Ждём подтверждения браузера' }
         : { label: 'Открываем установку…', hint: 'Ожидаем ответ браузера' };
     }
+    if (preferAndroidApk()) return { label:'Установить UROVIA (APK)', hint:'Android · v' + androidRelease.version + ' · ' + apkSize() + ' · с подтверждением' };
     if (isIOS()) return { label: 'Как установить UROVIA', hint: 'iPhone / iPad' };
     if (!installAvailable()) {
       const hint = offerAndroidInstallOptions()
@@ -158,6 +221,18 @@
           'Включите «Открывать как веб-приложение», если есть такой переключатель, и нажмите «Добавить».'
         ],
         note: 'Запустите UROVIA с экрана Домой. В отдельном окне приложения кнопка установки исчезнет.'
+      };
+    }
+    if (preferAndroidApk()) {
+      return {
+        title: 'Установка UROVIA на Android',
+        description: 'Официальное приложение UROVIA скачивается с этого сайта как APK.',
+        steps: [
+          'Откройте скачанный файл UROVIA в загрузках браузера.',
+          'Подтвердите установку в системном окне Android.',
+          'Запустите UROVIA со значка на главном экране.'
+        ],
+        note: 'Скачивание не означает установку. Системное окно принадлежит Android; сайт его не обходит.'
       };
     }
     if (isAndroid() || offerAndroidInstallOptions()) {
@@ -291,6 +366,13 @@
     const action = document.getElementById('pwaNativeGuideAction');
     if (!action) return;
     const ready = installAvailable();
+    const apkReady = canDownloadApk();
+    document.getElementById('pwaApkOptions')?.classList.toggle('hidden', !apkReady);
+    setText('pwaApkInfo', apkReady ? 'UROVIA ' + androidRelease.version + ' · ' + apkSize() + ' · ru.urovia.app' : '');
+    setText('pwaApkChecksum', apkReady ? androidRelease.sha256 : '');
+    setText('pwaApkStatus', apkReady ? apkDownloadStatus : '');
+    document.getElementById('pwaApkStatus')?.classList.toggle('hidden', !apkDownloadStatus);
+    document.getElementById('pwaApkAction')?.setAttribute('aria-disabled', String(!apkReady));
     // Keep an already focused control in place while the browser owns the prompt.
     if (!pendingInstall) action.classList.toggle('hidden', !ready);
     action.setAttribute('aria-disabled', String(!!pendingInstall || !ready));
@@ -303,7 +385,7 @@
       isIOS() || typeof navigator.getInstalledRelatedApps !== 'function');
     const info = lastAttempt?.info;
     document.getElementById('pwaGuideOptions')?.classList.toggle('hidden',
-      !status && !info && !offerAndroidInstallOptions());
+      !status && !info && !offerAndroidInstallOptions() && !apkReady);
     document.getElementById('pwaInstallDetails')?.classList.toggle('hidden', !info);
     setText('pwaInstallReport', info || '');
   }
@@ -466,6 +548,13 @@
       '<p id="pwaNativeGuideStatus" role="status" aria-live="polite"></p>' +
       '<button type="button" class="hidden" id="pwaNativeGuideAction">Установить в этом браузере</button>' +
       '<details id="pwaInstallDetails" class="hidden"><summary>Ответ браузера</summary><p id="pwaInstallReport"></p></details>' +
+      '<section id="pwaApkOptions" class="pwa-apk-options hidden">' +
+      '<b>Официальное приложение UROVIA для Android</b><p id="pwaApkInfo"></p>' +
+      '<button type="button" id="pwaApkAction">Скачать APK</button>' +
+      '<p>После загрузки откройте файл и подтвердите установку в Android. Для установки может потребоваться разрешение выбранному браузеру.</p>' +
+      '<p id="pwaApkStatus" role="status" aria-live="polite" class="hidden"></p>' +
+      '<details><summary>Контрольная сумма SHA-256</summary><code id="pwaApkChecksum"></code></details>' +
+      '</section>' +
       '<div id="pwaAndroidOptions" class="hidden">' +
       '<details><summary>На Redmi не появился значок?</summary><p>Если вы выбрали создание ярлыка, проверьте разрешение на создание ярлыков у этого браузера в настройках HyperOS. Это разрешение относится только к значкам и не гарантирует установку приложения.</p></details>' +
       '<details><summary>Другой способ: через Chrome</summary>' +
@@ -479,7 +568,11 @@
     (document.getElementById('pwaLoginMount') || document.body).append(install);
     document.body.append(update, guide);
 
-    install.addEventListener('click', requestInstall);
+    install.addEventListener('click', event => {
+      if (preferAndroidApk()) downloadAndroidApk(event);
+      else requestInstall();
+    });
+    document.getElementById('pwaApkAction')?.addEventListener('click', downloadAndroidApk);
     document.getElementById('pwaNativeGuideAction')?.addEventListener('click', requestInstall);
     document.getElementById('pwaCheckInstall')?.addEventListener('click', () => {
       installStatus = 'Установка пока не подтверждена.';
@@ -534,6 +627,7 @@
   }
 
   async function checkForUpdates() {
+    checkAndroidRelease().catch(() => {});
     await checkForReleaseUpdate();
     if (registration && releaseUpdateAvailable) {
       try { await registration.update(); } catch {}
@@ -643,7 +737,7 @@
     // Do not let an automatic banner compete with a deferred prompt, including
     // in Mi Browser and Yandex. A non-cancelable event belongs to the browser.
     event.preventDefault();
-    if (event.cancelable === false || isStandalone() || isIOS() || updateOnly()
+    if (event.cancelable === false || isStandalone() || isNativeAndroid() || isIOS() || updateOnly()
         || typeof event.prompt !== 'function' || capturedPrompts.has(event)) return;
     capturedPrompts.add(event);
     deferredInstallPrompt = event;
@@ -711,6 +805,7 @@
       updateCheckTimer = window.setInterval(() => {if (!document.hidden) checkForUpdates().catch(() => {});},UPDATE_CHECK_INTERVAL_MS);
     }
     checkForReleaseUpdate().catch(() => {});
+    checkAndroidRelease().catch(() => {});
     detectInstalledPwa().catch(() => {});
     if (!('serviceWorker' in navigator)) return;
     try {

@@ -251,3 +251,10 @@ body:has(#pwaUpdateToast:not(.hidden)) #pwaInstallButton{visibility:hidden}
 .pwa-android-options summary{padding:10px 0;cursor:pointer;font-size:13px;font-weight:700}
 .pwa-android-options details p,.pwa-android-options details small{display:block;color:#42546a;font-size:12px;line-height:1.45}
 .pwa-android-options details>a{margin-bottom:6px}
+
+/* Separate Android app: explicit download, visible release and verification details. */
+.pwa-apk-options{display:grid;gap:8px;padding:12px;border:1px solid #d5e0ed;border-radius:12px;background:#f4f8fc}
+.pwa-apk-options b{font-size:14px;color:#23486c}
+.pwa-apk-options p{font-size:12px;line-height:1.45}
+.pwa-apk-options button{min-height:44px;border:0;border-radius:9px;padding:10px 12px;background:#196b45;color:white;font-weight:800;cursor:pointer;touch-action:manipulation}
+.pwa-apk-options code{display:block;overflow-wrap:anywhere;user-select:all;font-size:12px}

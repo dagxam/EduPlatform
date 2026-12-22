@@ -27,3 +27,13 @@ storage/mysql-machine-migration.done
 
 storage/yookassa-config.php
 storage/yookassa-config.php.tmp
+
+# Production signing material is never part of a checkout or website.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.idsig
+android/local.properties
+android/.gradle/
+android/**/build/

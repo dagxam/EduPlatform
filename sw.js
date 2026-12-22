@@ -1,4 +1,4 @@
-const CACHE = 'uvoria-v128';
+const CACHE = 'uvoria-v129';
 const RELEASE = 'dev';
 const RELEASE_CACHE = CACHE + '-' + RELEASE;
 const APP_SHELL = [
@@ -62,7 +62,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.includes('/api/')) {
+  if (url.origin !== self.location.origin || url.pathname.includes('/api/') || url.pathname.startsWith('/downloads/android/')) {
     return;
   }
 
