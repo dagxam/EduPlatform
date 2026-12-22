@@ -8,6 +8,10 @@
   const UPDATE_CHECK_INTERVAL_MS = 30 * 1000;
   const updateOnly = () => document.body?.classList?.contains('paper-app') || document.body?.classList?.contains('paper-preview');
   let deferredInstallPrompt = null;
+  let pendingInstall = null;
+  let webInstallBlocked = false;
+  const INSTALL_WATCHDOG_MS = 12000;
+  const INSTALL_CONFIRM_MS = 5000;
   let registration = null;
   let assessmentActive = false;
   let updatePending = false;
@@ -80,6 +84,7 @@
 
   function markInstalled({ persist = true } = {}) {
     installStateRevision++;
+    clearPendingInstall();
     installedThisSession = true;
     relatedPwaInstalled = true;
     deferredInstallPrompt = null;
@@ -108,6 +113,10 @@
         || String(app?.url || '').includes('manifest.webmanifest')
         || String(app?.id || '').includes('urovia.ru')
       );
+      if (relatedPwaInstalled && pendingInstall) {
+        markInstalled({ persist: true });
+        return true;
+      }
       if (relatedPwaInstalled) saveInstalledHint();
       else if (!installedThisSession && !isIOS()) clearInstalledHint();
       refreshInstallButton();
@@ -305,7 +314,7 @@
     document.documentElement.classList.toggle('pwa-standalone', standalone);
     const copy = installButtonCopy();
     button.classList.toggle('hidden', installed || !!updateOnly());
-    button.disabled = installed || !!updateOnly();
+    button.disabled = installed || !!updateOnly() || !!pendingInstall;
     button.classList.remove('pwa-shortcut-helper', 'pwa-installing');
     button.classList.toggle('pwa-install-android', isAndroid());
     button.classList.toggle('pwa-install-ios', isIOS());
@@ -313,10 +322,57 @@
       '<span class="pwa-install-icon" aria-hidden="true">↓</span>' +
       '<span class="pwa-install-copy"><span>' + copy.label + '</span><small>' + copy.hint + '</small></span>';
     button.setAttribute('aria-label', copy.label + ' как приложение');
+    if (pendingInstall && !installed) {
+      button.classList.add('pwa-installing');
+      button.innerHTML = '<span class="pwa-install-icon" aria-hidden="true">…</span>' +
+        '<span class="pwa-install-copy"><span>Открываем установку…</span><small>Проверяем подтверждение браузера</small></span>';
+    }
 
     if (installed) {
       document.getElementById('pwaInstallGuide')?.classList.add('hidden');
     }
+  }
+
+  function clearPendingInstall() {
+    if (!pendingInstall) return;
+    if (pendingInstall.timer != null) window.clearTimeout(pendingInstall.timer);
+    pendingInstall = null;
+  }
+
+  function showUnconfirmedInstall(attempt) {
+    if (pendingInstall !== attempt) return;
+    clearPendingInstall();
+    // A browser may swallow a prompt or never settle it. Do not retry its
+    // possibly still-open API in the same page; use the documented menu instead.
+    webInstallBlocked = true;
+    refreshInstallButton();
+    if (!isStandalone() && !installedThisSession && !relatedPwaInstalled) showInstallGuide();
+  }
+
+  function armInstallWatchdog(attempt, delay) {
+    if (pendingInstall !== attempt) return;
+    if (attempt.timer != null) window.clearTimeout(attempt.timer);
+    attempt.timer = window.setTimeout(() => showUnconfirmedInstall(attempt), delay);
+  }
+
+  function beginInstallAttempt() {
+    const attempt = { timer: null };
+    pendingInstall = attempt;
+    refreshInstallButton();
+    armInstallWatchdog(attempt, INSTALL_WATCHDOG_MS);
+    return attempt;
+  }
+
+  function awaitInstallConfirmation(attempt) {
+    if (pendingInstall !== attempt) return;
+    // userChoice only reports acceptance, not proof the application exists.
+    // The Web Install API also resolves without an installation identifier.
+    // In browsers that swallow the operation, only independent confirmation
+    // (appinstalled/standalone/related app) may hide the CTA.
+    armInstallWatchdog(attempt, INSTALL_CONFIRM_MS);
+    detectInstalledPwa().then(installed => {
+      if (pendingInstall === attempt && installed) markInstalled({ persist: true });
+    }).catch(() => {});
   }
 
   function ensureUi() {
@@ -355,11 +411,8 @@
     document.body.append(update, guide);
 
     install.addEventListener('click', async () => {
-      if (isStandalone()) {
-        refreshInstallButton();
-        return;
-      }
-      if (installedThisSession || relatedPwaInstalled) {
+      if (pendingInstall) return;
+      if (isStandalone() || installedThisSession || relatedPwaInstalled) {
         refreshInstallButton();
         return;
       }
@@ -369,45 +422,29 @@
       }
 
       if (deferredInstallPrompt) {
-        // prompt() must be initiated from a direct user interaction.
+        // Call synchronously from the click to retain the user gesture.
         const prompt = deferredInstallPrompt;
         deferredInstallPrompt = null;
+        const attempt = beginInstallAttempt();
         try {
-          install.disabled = true;
-          install.classList.add('pwa-installing');
-          install.innerHTML =
-            '<span class="pwa-install-icon" aria-hidden="true">…</span>' +
-            '<span class="pwa-install-copy"><span>Открываем установку…</span><small>Подтвердите в системном окне</small></span>';
-          await prompt.prompt();
-          const choice = await prompt.userChoice;
-          if (choice?.outcome === 'accepted') {
-            // Persist the confirmed install so ordinary browser tabs do not
-            // show the install button again when installed-app detection is unavailable.
-            markInstalled({ persist: true });
-          } else {
-            refreshInstallButton();
-          }
+          const result = await prompt.prompt();
+          const choice = result?.outcome ? result : await prompt.userChoice;
+          if (choice?.outcome === 'accepted') awaitInstallConfirmation(attempt);
+          else showUnconfirmedInstall(attempt);
         } catch {
-          refreshInstallButton();
-          showInstallGuide();
+          showUnconfirmedInstall(attempt);
         }
         return;
       }
-      // Use the Web Install API only when no native deferred prompt is available.
-      // It opens browser-controlled installation UI from this direct user gesture.
-      if (supportsWebInstall()) {
+
+      // Prefer the existing native event; only use Web Install as fallback.
+      if (supportsWebInstall() && !webInstallBlocked) {
+        const attempt = beginInstallAttempt();
         try {
-          install.disabled = true;
-          install.classList.add('pwa-installing');
-          install.innerHTML =
-            '<span class="pwa-install-icon" aria-hidden="true">…</span>' +
-            '<span class="pwa-install-copy"><span>Открываем установку…</span><small>Подтвердите установку UROVIA</small></span>';
           await navigator.install();
-          markInstalled({ persist: true });
-        } catch (error) {
-          refreshInstallButton();
-          // Cancellation is normal: leave the button available for another try.
-          if (error?.name !== 'AbortError') showInstallGuide();
+          awaitInstallConfirmation(attempt);
+        } catch {
+          showUnconfirmedInstall(attempt);
         }
         return;
       }
@@ -569,6 +606,8 @@
     // A fresh native prompt is authoritative evidence that this browser
     // currently considers the PWA installable (for example after uninstall).
     installStateRevision++;
+    clearPendingInstall();
+    webInstallBlocked = false;
     installedThisSession = false;
     relatedPwaInstalled = false;
     clearLegacyInstalledFlag();
