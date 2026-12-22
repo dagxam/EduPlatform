@@ -2,26 +2,32 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync('attempt-security.js','utf8');
 const app=readFileSync('app.js','utf8');
-function fixture(policy){
+function fixture(policy,touch=0){
  let now=0,id=0,locks=[],events=[],jobs=new Map(),w={},d={hidden:false,hasFocus:()=>true};
  function target(obj){const handlers=new Map();obj.addEventListener=(n,fn)=>handlers.set(n,fn);obj.removeEventListener=n=>handlers.delete(n);obj.fire=(n,e={})=>handlers.get(n)?.(e);return obj;}
  target(w);target(d);
  w.setTimeout=(fn,ms)=>{jobs.set(++id,{fn,at:now+ms});return id;};w.clearTimeout=i=>jobs.delete(i);
  const fetch=async (url,opts)=>{events.push([url,JSON.parse(opts.body)]);return {ok:true,json:async()=>({ok:true,active:true,terminated:false})};};
- const s=new Function('window','document','fetch','Date',source+';return AttemptSecurity;')(w,d,fetch,{now:()=>now});
+ const s=new Function('window','document','fetch','Date','navigator',source+';return AttemptSecurity;')(w,d,fetch,{now:()=>now},{maxTouchPoints:touch});
  s.start({attemptId:1,focusPolicy:policy,onLocked:x=>locks.push(x)});
  const advance=ms=>{now+=ms;for(const [i,job] of [...jobs])if(job.at<=now){jobs.delete(i);job.fn();}};
  return {s,w,d,advance,locks,events,suspend:ms=>{now+=ms;}};
 }
 let x=fixture('allow');x.d.hidden=true;x.d.fire('visibilitychange');x.advance(9000);x.w.fire('pagehide',{persisted:false});assert.equal(x.locks.length,0);
-x=fixture('strict');x.d.hasFocus=()=>false;x.w.fire('blur');x.advance(6000);assert.equal(x.locks.length,0,'visible keyboard blur must not terminate');
-x.d.hidden=true;x.d.fire('visibilitychange');x.advance(2000);x.d.hidden=false;x.d.fire('visibilitychange');x.advance(6000);assert.equal(x.locks.length,0,'brief hidden event');
-x.w.fire('pagehide',{persisted:true});assert.equal(x.locks.length,0,'bfcache');
-x.d.hidden=true;x.d.fire('visibilitychange');x.advance(6000);assert.deepEqual(x.locks,['hidden']);
+x=fixture('strict');x.d.hidden=true;x.d.fire('visibilitychange');assert.deepEqual(x.locks,['hidden'],'a momentary hidden event must end a strict attempt');
+assert(x.events.some(e=>e[1].event_type==='hidden_exit'));x.d.hidden=false;x.d.fire('visibilitychange');assert.equal(x.locks.length,1);assert(!x.events.some(e=>e[1].event_type==='visible'),'terminal attempt must not reopen');
+x=fixture('strict');x.d.hasFocus=()=>false;x.w.fire('blur');x.advance(1100);assert.deepEqual(x.locks,['blur'],'sustained visible window focus loss');assert(x.events.some(e=>e[1].event_type==='blur_exit'));
+x=fixture('strict',5);x.d.activeElement={tagName:'INPUT',type:'text'};x.d.hasFocus=()=>false;x.w.fire('blur');x.advance(2500);assert.equal(x.locks.length,0,'ambiguous mobile keyboard blur must not terminate');
+x.d.hidden=true;x.d.fire('visibilitychange');assert.deepEqual(x.locks,['hidden'],'touch input cannot exempt confirmed backgrounding');
+x=fixture('strict');x.d.hasFocus=()=>false;x.w.fire('blur');x.advance(300);x.d.hasFocus=()=>true;x.w.fire('focus');x.advance(2000);assert.equal(x.locks.length,0,'brief visible system focus transition is tolerated');
+x=fixture('strict');x.d.hasFocus=()=>false;x.w.fire('blur');x.suspend(1900);x.d.hasFocus=()=>true;x.w.fire('focus');assert.deepEqual(x.locks,['blur'],'focus timer frozen by OS');
+x=fixture('strict');x.d.fullscreenElement={};x.d.fire('fullscreenchange');x.d.fullscreenElement=null;x.d.fire('fullscreenchange');assert.deepEqual(x.locks,['fullscreen']);assert(x.events.some(e=>e[1].event_type==='fullscreen_exit'));
+x=fixture('strict');x.d.webkitFullscreenElement={};x.d.fire('webkitfullscreenchange');x.d.webkitFullscreenElement=null;x.d.fire('webkitfullscreenchange');assert.deepEqual(x.locks,['fullscreen'],'WebKit fullscreen exit');
+x=fixture('strict');x.w.fire('resize');assert.equal(x.locks.length,0,'rotation/resize alone does not demonstrate exit');
+x=fixture('strict');x.w.fire('pagehide',{persisted:true});assert.deepEqual(x.locks,['pagehide'],'cached navigation still leaves exam');
 x=fixture('strict');x.w.fire('pagehide',{persisted:false});assert.deepEqual(x.locks,['pagehide']);
-// Simulate a phone minimizing the webview and freezing JS timers completely.
-x=fixture('strict');x.d.hidden=true;x.d.fire('visibilitychange');x.suspend(9000);x.d.hidden=false;x.d.fire('visibilitychange');assert.deepEqual(x.locks,['hidden'],'a suspended timer must not allow the strict attempt to resume');assert(x.events.some(e=>e[1].event_type==='hidden_pending'),'server must receive the pending hidden state immediately');
 x=fixture('allow');x.d.hidden=true;x.d.fire('visibilitychange');x.suspend(9000);x.d.hidden=false;x.d.fire('visibilitychange');assert.equal(x.locks.length,0,'ordinary mode may remain in background');
+x=fixture('allow');x.d.hasFocus=()=>false;x.w.fire('blur');x.advance(2500);assert.equal(x.locks.length,0,'ordinary mode permits switching visible windows');
 const extract=(name,next)=>app.slice(app.indexOf('function '+name+'('),app.indexOf('function '+next+'('));
 const grades=new Function('currentGradeScale',extract('resultGradeFromPercent','journalFormatNumber')+'return {resultGradeFromPercent,formatResultPercent,resultPercentClass};')({grade_5_min:85,grade_4_min:71,grade_3_min:50});
 assert.equal(grades.resultGradeFromPercent(84.99),'4');
