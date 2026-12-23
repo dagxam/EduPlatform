@@ -45,10 +45,10 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     replaceChildren() { this.textContent = ''; }
     focus() {}
     remove() {}
-    async click() {
+    async click(trusted=true) {
       if (this.download) downloads.push({url:this.href,name:this.download});
       const fn = this.listeners.get('click');
-      if (fn && !this.disabled) await fn({ target: this });
+      if (fn && !this.disabled) await fn({ target: this, isTrusted:trusted });
     }
   }
 
@@ -73,7 +73,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     createElement() { return new FakeElement(); },
     createTextNode(value) { return String(value); },
     getElementById(id) { return nodes.get(id) || null; },
-    addEventListener(type, cb) { docListeners.set(type, cb); }
+    addEventListener(type, cb) { docListeners.set(type, [...(docListeners.get(type)||[]),cb]); }
   };
 
   const window = {
@@ -146,7 +146,7 @@ function harness({ standalone = false, ios = false, android = false, yandex = fa
     guideOpen: () => !node('pwaIosGuide').classList.contains('hidden'),
     tap: () => node('pwaAndroidDownload').click(),
     iosTap: () => node('pwaIosInstall').click(),
-    docEvent: (type, event = {}) => docListeners.get(type)(event),
+    docEvent: (type, event = {}) => (docListeners.get(type)||[]).forEach(fn=>fn({preventDefault(){},...event})),
     setStandalone(value) { standalone = value; displayChanged(); }
   };
 }
@@ -168,13 +168,24 @@ for(const opts of [{android:true},{yandex:true},{ios:true},{edge:true},{}]) {
   h.emit('beforeinstallprompt',{cancelable:false,prompt(){prompts++},preventDefault(){canceled++}});
   assert.equal(canceled,1);assert.equal(prompts,0);
   assert(!h.hidden()&&!h.guideOpen());
+  const androidOpen=()=>!h.node('pwaAndroidConfirm').classList.contains('hidden');
+  await h.tap();assert(androidOpen() && h.downloads.length===0);await h.settle();
+  await h.node('pwaAndroidConfirmCancel').click();assert(!androidOpen()&&h.downloads.length===0);
+  await h.tap();await h.settle();await h.node('pwaAndroidConfirmClose').click();assert(!androidOpen());
+  await h.tap();await h.settle();h.docEvent('keydown',{key:'Escape'});assert(!androidOpen());
+  await h.tap();await h.settle();
   h.navigator.userActivation={isActive:false};
-  await h.tap();assert.equal(h.downloads.length,0);
+  await h.node('pwaAndroidConfirmDownload').click();assert.equal(h.downloads.length,0);
   h.navigator.userActivation.isActive=true;
-  await h.tap();assert.equal(h.downloads.length,1);
+  await h.node('pwaAndroidConfirmDownload').click(false);assert.equal(h.downloads.length,0);
+  await h.node('pwaAndroidConfirmDownload').click();assert.equal(h.downloads.length,1);
   assert.equal(h.downloads[0].url,release.url);
-  assert(!h.guideOpen()&&!h.hidden());
-  await h.tap();assert.equal(h.downloads.length,1);
+  assert(!androidOpen()&&!h.guideOpen()&&!h.hidden());
+  await h.node('pwaAndroidConfirmDownload').click();assert.equal(h.downloads.length,1);
+  await h.tap();await h.settle();h.emit('urovia:assessment-state',{detail:{active:true}});
+  assert(!androidOpen());await h.node('pwaAndroidConfirmDownload').click();assert.equal(h.downloads.length,1);
+  h.emit('urovia:assessment-state',{detail:{active:false}});
+  await h.tap();await h.settle();h.setStandalone(true);assert(!androidOpen());h.setStandalone(false);
   await h.iosTap();assert(h.guideOpen());
   await h.node('pwaGuideClose').click();assert(!h.guideOpen());
   await h.iosTap();h.docEvent('keydown',{key:'Escape'});assert(!h.guideOpen());

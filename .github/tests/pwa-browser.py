@@ -83,11 +83,20 @@ def simulate(browser, brand, ua):
     assert not ios.is_visible() and not p.evaluate('offer()')
     p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:false}}))")
     assert ios.is_visible() and not errors
+    if brand == 'Safari':
+        p.set_viewport_size({'width':568,'height':320})
+        ios.tap()
+        card=guide.locator('.pwa-ios-card')
+        card.evaluate('e=>e.scrollTop=e.scrollHeight')
+        bounds=p.locator('#pwaGuideClose').bounding_box()
+        assert bounds and bounds['y']>=0 and bounds['y']+bounds['height']<=320
+        p.locator('#pwaGuideClose').tap()
+        assert not guide.is_visible()
     ctx.close()
     print('Manual-only profile OK:', brand,flush=True)
 
 
-def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, signed=False):
+def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, signed=False, viewport=None):
     data = b'APK download fixture'
     release = {'version':'1.0.0', 'versionCode':1, 'package':'ru.urovia.app',
                'url':'/downloads/android/urovia-1.0.0.apk', 'bytes':len(data),
@@ -108,7 +117,7 @@ def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, sign
                 requests.append(path)
                 if metadata == 'missing':
                     return self.send_error(404)
-                payload={**release,'url':'https://evil.test/shell.apk'} if metadata == 'bad' else release
+                payload={**release,'url':'https://evil.test/shell.apk'} if metadata == 'bad' or (metadata == 'changed' and requests.count(path)>1) else release
                 return self.reply(json.dumps(payload).encode(),'application/json')
             if path == release['url']:
                 requests.append(path)
@@ -134,7 +143,7 @@ def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, sign
     thread=Thread(target=server.serve_forever,daemon=True)
     thread.start()
     ctx = browser.new_context(user_agent=ua, has_touch=True, accept_downloads=True,
-        service_workers='block',viewport={'width':1024,'height':640})
+        service_workers='block',viewport=viewport or {'width':1024,'height':640})
     ctx.route(lambda url:not url.startswith(origin+'/'),lambda route:route.abort())
     ctx.add_init_script(SIMULATE)
     p = ctx.new_page()
@@ -147,7 +156,7 @@ def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, sign
     assert p.locator('#pwaInstallButton').count()==0
     if hidden:
         assert not ios.is_visible() and not apk.is_visible() and not requests
-    elif metadata != 'valid':
+    elif metadata in ('missing','bad'):
         p.wait_for_function("document.querySelector('#pwaDownloadStatus')?.textContent.includes('недоступен')")
         assert apk.is_disabled() and ios.is_visible()
         assert not guide.is_visible() and release['url'] not in requests
@@ -155,19 +164,56 @@ def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, sign
         p.wait_for_function("document.querySelector('#pwaAndroidDownload')?.disabled === false")
         assert not p.evaluate('offer()') and p.evaluate("calls.length === 0")
         assert not guide.is_visible()
+        dialog=p.locator('#pwaAndroidConfirm')
+        confirm=p.locator('#pwaAndroidConfirmDownload')
+        cancel=p.locator('#pwaAndroidConfirmCancel')
+        cross=p.locator('#pwaAndroidConfirmClose')
+        assert not dialog.is_visible()
+        apk.tap(); dialog.wait_for()
+        assert p.evaluate("document.activeElement.id")==cancel.get_attribute('id')
+        assert release['url'] not in requests
+        if metadata == 'changed':
+            p.wait_for_function("document.querySelector('#pwaAndroidConfirmDetails').textContent.includes('недоступен')")
+            assert confirm.is_disabled() and release['url'] not in requests
+            cancel.tap();assert not dialog.is_visible()
+            ctx.close();server.shutdown();server.server_close()
+            return
+        confirm.wait_for()
+        p.wait_for_function("!document.querySelector('#pwaAndroidConfirmDownload').disabled")
+        # Layout, touch targets, and safe-area fit even on small/landscape devices.
+        for control in (confirm, cancel, cross):
+            bounds=control.bounding_box()
+            assert bounds and bounds['x']>=0 and bounds['y']>=0
+            assert bounds['x']+bounds['width']<=p.viewport_size['width']+1
+            assert bounds['y']+bounds['height']<=p.viewport_size['height']+1
+            assert bounds['height']>=44
+        p.keyboard.press('Tab');assert p.evaluate("document.activeElement.id")==confirm.get_attribute('id')
+        p.keyboard.press('Tab');assert p.evaluate("document.activeElement.id")==cross.get_attribute('id')
+        cancel.tap();assert not dialog.is_visible()
+        assert p.evaluate("document.activeElement.id")==apk.get_attribute('id')
+        apk.tap();dialog.wait_for();cross.tap();assert not dialog.is_visible()
+        apk.tap();dialog.wait_for();p.keyboard.press('Escape');assert not dialog.is_visible()
+        assert release['url'] not in requests
+        apk.tap();dialog.wait_for()
+        p.wait_for_function("!document.querySelector('#pwaAndroidConfirmDownload').disabled")
+        confirm.evaluate('e=>e.click()')
+        assert dialog.is_visible() and release['url'] not in requests
+        p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:true}}))")
+        assert not dialog.is_visible() and not apk.is_visible()
+        p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:false}}))")
+        apk.tap();dialog.wait_for()
+        p.wait_for_function("!document.querySelector('#pwaAndroidConfirmDownload').disabled")
         with p.expect_download() as downloaded:
-            apk.tap()
+            confirm.tap()
         result=downloaded.value
         assert result.suggested_filename==filename
         assert result.path().read_bytes()==data
         assert p.evaluate("calls.length===0")
-        assert apk.is_visible() and ios.is_visible() and not guide.is_visible()
+        assert apk.is_visible() and ios.is_visible() and not guide.is_visible() and not dialog.is_visible()
         assert release['sha256'] in apk.get_attribute('title')
         assert 'подтвердите установку' in p.locator('#pwaDownloadStatus').inner_text()
-        apk.tap(force=True)
+        confirm.evaluate('e=>e.click()')
         assert requests.count(release['url'])==1
-        p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:true}}))")
-        assert not apk.is_visible() and not ios.is_visible()
     assert not errors, errors
     ctx.close()
     server.shutdown()
@@ -194,11 +240,12 @@ if __name__ == '__main__':
         for brand in ('Mi Browser','Яндекс Браузер'):
             simulate_apk(b,PROFILES[brand],signed=True)
         linux_tablet='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 '
-        simulate_apk(b,linux_tablet+'YaBrowser/26.0')
-        simulate_apk(b,linux_tablet+'MiuiBrowser/17.0')
-        simulate_apk(b,PROFILES['Chrome'])
+        simulate_apk(b,linux_tablet+'YaBrowser/26.0',viewport={'width':320,'height':568})
+        simulate_apk(b,linux_tablet+'MiuiBrowser/17.0',viewport={'width':360,'height':640})
+        simulate_apk(b,PROFILES['Chrome'],viewport={'width':568,'height':320})
         simulate_apk(b,'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36',signed=True)
-        simulate_apk(b,PROFILES['Safari'])
+        simulate_apk(b,PROFILES['Safari'],viewport={'width':390,'height':844})
+        simulate_apk(b,PROFILES['Chrome'],metadata='changed')
         simulate_apk(b,PROFILES['Mi Browser'],metadata='missing')
         simulate_apk(b,PROFILES['Яндекс Браузер'],metadata='bad')
         simulate_apk(b,ANDROID+'UROVIAAndroid/1.0.0',hidden=True)

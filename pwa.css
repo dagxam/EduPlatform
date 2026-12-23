@@ -266,3 +266,21 @@ body:has(#pwaUpdateToast:not(.hidden)) #pwaInstallButton{visibility:hidden}
 #pwaIosGuide .pwa-ios-card h2{padding-right:44px;margin-top:0}
 #pwaIosGuide .pwa-ios-card li span{flex:none}
 #pwaIosGuide .pwa-ios-close:focus-visible{outline:2px solid #1d68f0;outline-offset:3px}
+
+/* Android download confirmation: no file acquisition until the affirmative tap. */
+#pwaAndroidConfirm{position:fixed;inset:0;display:grid;place-items:center;overflow-y:auto;box-sizing:border-box;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+#pwaAndroidConfirm .pwa-ios-card{width:min(430px,100%);box-sizing:border-box;max-height:100%;margin:auto;padding:22px;overflow-y:auto;min-width:0}
+#pwaAndroidConfirm .pwa-ios-close{background:#d32f3f;color:#fff;border-radius:50%;width:44px;height:44px;font-size:25px;line-height:1;position:absolute;right:12px;top:12px}
+#pwaAndroidConfirm .pwa-ios-card h2{padding-right:44px;margin:0 0 12px;font-size:clamp(18px,4vw,23px)}
+#pwaAndroidConfirmDetails{margin-top:12px;color:#29425e;font-size:13px;font-weight:700}
+.pwa-android-confirm-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:18px}
+.pwa-android-confirm-actions button{min-height:44px;border:1px solid #d5e0ed;border-radius:11px;padding:8px;color:#29425e;background:#f4f8fc;font-weight:800;cursor:pointer;touch-action:manipulation;white-space:normal}
+.pwa-android-confirm-actions #pwaAndroidConfirmDownload{background:#196b45;border-color:#196b45;color:white}
+.pwa-android-confirm-actions button:disabled{opacity:.55;cursor:not-allowed}
+#pwaAndroidConfirm button:focus-visible{outline:2px solid #1d68f0;outline-offset:3px}
+@media(max-width:360px){#pwaAndroidConfirm .pwa-ios-card{padding:18px 14px}.pwa-android-confirm-actions{gap:7px}}
+@media(max-height:360px){#pwaAndroidConfirm .pwa-ios-card{padding:15px 16px}.pwa-android-confirm-actions{margin-top:12px}#pwaAndroidConfirmDetails{margin-top:6px}}
+
+/* Keep the only close control reachable while a short or zoomed dialog scrolls. */
+#pwaIosGuide .pwa-ios-close,#pwaAndroidConfirm .pwa-ios-close{position:sticky;top:0;right:auto;float:right;margin:0 0 0 8px;z-index:3}
+#pwaIosGuide .pwa-ios-card h2,#pwaAndroidConfirm .pwa-ios-card h2{padding-right:0}
