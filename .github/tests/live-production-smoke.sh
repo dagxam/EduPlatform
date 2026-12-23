@@ -47,4 +47,17 @@ if [[ -n "${GITHUB_SHA:-}" ]]; then
   done
 fi
 
+# Independently verify the public Apple fallback (not HTML/404/auth/old branding).
+/usr/bin/env python3 - <<'APPLE_PY'
+from urllib.request import urlopen
+from pathlib import Path
+from hashlib import sha256
+base='https://urovia.ru'
+with urlopen(base+'/apple-touch-icon.png', timeout=20) as res:
+    assert res.status==200 and res.geturl()==base+'/apple-touch-icon.png'
+    assert res.headers.get_content_type()=='image/png'
+    assert sha256(res.read()).digest()==sha256(Path('icons/icon-180.png').read_bytes()).digest()
+print('Live Apple touch icon: official bytes, correct MIME, no redirect')
+APPLE_PY
+
 echo "Live UROVIA deployment verified."

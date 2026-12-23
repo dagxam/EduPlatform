@@ -8,13 +8,18 @@
   <title>UROVIA - Обучение проще</title>
   <link rel="icon" id="siteFavicon" type="image/png" sizes="128x128" href="favicon.png?v=4">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png?v=5">
+  <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:image" content="https://urovia.ru/icons/icon-512.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Логотип UROVIA">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="UROVIA">
-  <link rel="stylesheet" href="login.css?v=52">
-  <link rel="stylesheet" href="pwa.css?v=56">
+  <link rel="stylesheet" href="login.css?v=53">
+  <link rel="stylesheet" href="pwa.css?v=57">
 </head>
 <body>
   <main class="auth-shell">
@@ -27,7 +32,6 @@
           <span>Учиться и проверять проще</span>
         </div>
       </div>
-      <div id="pwaLoginMount"></div>
       </div>
 
       <div class="info-copy">
@@ -83,7 +87,7 @@
             <button class="auth-text-btn" id="forgotPasswordBtn" type="button">Забыли пароль?</button>
             <div class="legal-note">Продолжая вход, вы подтверждаете, что ознакомились с <a href="privacy-policy.html" target="_blank" rel="noopener">Политикой обработки персональных данных</a>.</div>
           </form>
-          <div class="connect-cta"><div class="connect-cta-title"><span class="connect-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 9 9-5 9 5-9 5-9-5Zm4 3v5c3 3 7 3 10 0v-5M21 9v7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><b>Впервые в UROVIA?</b><p>Для учителей и образовательных организаций</p></div></div><button class="connect-main-btn" id="openConnectBtn" type="button">Подключиться к UROVIA <span aria-hidden="true">→</span></button></div>
+          <div class="connect-cta"><div class="connect-cta-title"><span class="connect-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 9 9-5 9 5-9 5-9-5Zm4 3v5c3 3 7 3 10 0v-5M21 9v7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><b>Впервые в UROVIA?</b><p>Для учителей и образовательных организаций</p></div></div><button class="connect-main-btn" id="openConnectBtn" type="button">Подключиться к UROVIA <span aria-hidden="true">→</span></button><div id="pwaLoginMount" class="hidden"></div></div>
         </div>
 
         <div id="connectState" class="state-block hidden">
@@ -224,6 +228,6 @@
     </section>
   </main>
   <script src="login.js?v=60"></script>
-  <script src="pwa.js?v=65"></script>
+  <script src="pwa.js?v=66"></script>
 </body>
 </html>

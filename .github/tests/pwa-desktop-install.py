@@ -79,7 +79,7 @@ if __name__ == '__main__':
         origin = f'http://127.0.0.1:{server.server_port}/'
         Thread(target=server.serve_forever, daemon=True).start()
         ctx, page, cdp = profile(pw, folder)
-        assert page.locator('#pwaInstallButton').is_visible()
+        assert page.locator('#pwaIosInstall').is_visible()
         install(cdp)
         ctx.close()
         ctx, page, cdp = profile(pw, folder)
@@ -102,15 +102,15 @@ if __name__ == '__main__':
         print('App launch', app.url, app.evaluate('''() => ({
             standalone: matchMedia('(display-mode: standalone)').matches,
             title:document.title, classes:document.documentElement.className,
-            installButton:!!document.getElementById('pwaInstallButton')
+            installButton:!!document.getElementById('pwaIosInstall')
         })'''), flush=True)
         app.wait_for_selector('html.pwa-standalone', state='attached', timeout=10000)
-        assert app.locator('#pwaInstallButton').count() == 1
-        assert app.locator('#pwaInstallButton').is_hidden()
+        assert app.locator('#pwaIosInstall').count() == 1
+        assert app.locator('#pwaIosInstall').is_hidden()
         app.close()
         cdp.send('PWA.uninstall', dict(manifestId=origin))
         page.reload()
-        page.locator('#pwaInstallButton').wait_for()
+        page.locator('#pwaIosInstall').wait_for()
         print('Standalone launch and uninstall OK', flush=True)
         install(cdp)
         cdp.send('PWA.uninstall', dict(manifestId=origin))

@@ -1,4 +1,4 @@
-const CACHE = 'uvoria-v129';
+const CACHE = 'uvoria-v130';
 const RELEASE = 'dev';
 const RELEASE_CACHE = CACHE + '-' + RELEASE;
 const APP_SHELL = [
@@ -23,6 +23,7 @@ const APP_SHELL = [
   './icons/urovia-mark-mono.svg?v=1',
   './icons/uvoria-app.svg?v=5',
   './icons/uvoria-maskable.svg?v=5',
+  './apple-touch-icon.png',
   './icons/icon-180.png?v=5',
   './icons/icon-192.png?v=5',
   './icons/icon-512.png?v=5',

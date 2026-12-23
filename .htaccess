@@ -7,6 +7,10 @@
   <Files "version.json">
     Header always set Cache-Control "no-store, no-cache, must-revalidate"
   </Files>
+  # Stable iOS Web Clip discovery path. Revalidate it rather than keeping a stale logo.
+  <Files "apple-touch-icon.png">
+    Header always set Cache-Control "no-cache"
+  </Files>
   <Files "paper-workspace.html">
     Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=()"
     Header always set Cache-Control "no-store"

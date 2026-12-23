@@ -18,3 +18,27 @@ for f in ['icons/urovia-mark.svg','icons/urovia-mark-mono.svg','icons/uvoria-app
     import xml.etree.ElementTree as ET
     ET.parse(f)
 print('UROVIA brand: valid SVG and five decoded PNG icons')
+
+# Test what Safari can discover without JS, a session or relative URL resolution.
+from html.parser import HTMLParser
+class AppleHead(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.head=False; self.icons=[]; self.images=[]
+    def handle_starttag(self, tag, attrs):
+        a=dict(attrs)
+        if tag=='head': self.head=True
+        if self.head and tag=='link' and 'apple-touch-icon' in (a.get('rel') or '').split(): self.icons.append(a)
+        if self.head and tag=='meta' and a.get('property')=='og:image': self.images.append(a.get('content'))
+    def handle_endtag(self, tag):
+        if tag=='head': self.head=False
+canonical=root/'apple-touch-icon.png'
+assert canonical.read_bytes()==(root/'icons/icon-180.png').read_bytes(), 'Apple discovery file must be the official opaque UROVIA mark'
+for page in sorted([*root.glob('*.html'), *root.glob('*.php')]):
+    head=AppleHead(); head.feed(page.read_text())
+    assert len(head.icons)==1, (page, head.icons)
+    icon=head.icons[0]
+    assert (icon.get('href'),icon.get('sizes'),icon.get('type'))==('/apple-touch-icon.png','180x180','image/png'), page
+    if page.name in ('index.html','login.html'):
+        assert head.images==['https://urovia.ru/icons/icon-512.png'], page
+assert "'./apple-touch-icon.png'" in (root/'sw.js').read_text(), 'Missing offline Apple icon'
+print('Apple Web Clip: one root PNG, matching declared size and branded link preview on both public entry pages')

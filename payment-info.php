@@ -29,6 +29,8 @@ $publicReady = $ownerName !== '' && $ownerInn !== '' && $ownerPhone !== '' && $o
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+  <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png">
+
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Оплата и получение услуги — UROVIA</title>
 <meta name="description" content="Условия покупки подписки UROVIA: описание цифровой услуги, тарифы, порядок оплаты, активации доступа и контакты исполнителя.">
