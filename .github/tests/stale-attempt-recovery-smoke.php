@@ -114,4 +114,18 @@ foreach (['hidden_exit'=>'page_hidden','blur_exit'=>'window_blur','fullscreen_ex
     stale_assert(finalize_stale_attempts($pdo,9201,null,null)===1,'server fallback did not close: '.$reason);
     stale_assert($pdo->query("SELECT termination_reason FROM attempts WHERE id=".$id)->fetchColumn()===$reason,'incorrect reason: '.$reason);
 }
+// Healthy rows used to consume the entire cleanup batch ahead of a deadline.
+$pdo->beginTransaction();
+$insert = $pdo->prepare("INSERT INTO attempts (id,assignment_id,student_id,status,started_at,last_seen_at)
+    VALUES(?,9201,9202,'in_progress',datetime('now','-90 seconds'),datetime('now','-30 seconds'))");
+for ($id = 10001; $id <= 10500; $id++) $insert->execute([$id]);
+$pdo->exec("INSERT INTO attempts (id,assignment_id,student_id,status,started_at,last_seen_at,time_limit_snapshot)
+    VALUES(10501,9201,9203,'in_progress',datetime('now','-90 seconds'),CURRENT_TIMESTAMP,1)");
+$pdo->exec("INSERT INTO attempt_security_events (attempt_id,event_type,created_at)
+    VALUES(10001,'hidden_pending',datetime('now','-10 seconds')),(10001,'visible',CURRENT_TIMESTAMP),
+          (10002,'hidden_exit',CURRENT_TIMESTAMP)");
+$pdo->commit();
+stale_assert(finalize_stale_attempts($pdo,9201)===1,'fresh attempts hid an expired deadline or closed prematurely');
+stale_assert($pdo->query('SELECT termination_reason FROM attempts WHERE id=10501')->fetchColumn()==='time_limit',
+    'deadline beyond first batch was missed');
 echo "Stale attempt recovery smoke OK\n";

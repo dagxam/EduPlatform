@@ -35,4 +35,4 @@ try{
     audit_event('paper_catalog_'.$mode,'assignment',$id,['family_ids'=>$ids],$school,(int)$user['id']);
     json_response(['ok'=>true,'mode'=>$mode,'assignment_id'=>$id]);
 }catch(DomainException $e){if($pdo->inTransaction())$pdo->rollBack();json_response(['ok'=>false,'error'=>$e->getMessage()],in_array($e->getCode(),[403,404,409],true)?$e->getCode():409);}
-catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();error_log('PAPER remove: '.$e->getMessage());json_response(['ok'=>false,'error'=>'Не удалось изменить список работ. Обновите страницу.'],500);}
+catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();error_log('PAPER remove: '.get_class($e));json_response(['ok'=>false,'error'=>'Не удалось изменить список работ. Обновите страницу.'],500);}

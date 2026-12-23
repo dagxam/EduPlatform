@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/api/bootstrap.php';
 require dirname(__DIR__, 2) . '/api/database/_migration.php';
+require dirname(__DIR__, 2) . '/api/attempts/_helpers.php';
 
 function mysql_smoke_assert(bool $condition, string $message): void
 {
@@ -229,6 +230,16 @@ $answer = (string)$pdo->query('SELECT answer_text FROM answers WHERE attempt_id 
 mysql_smoke_assert($count === 1, 'answer upsert created duplicate row');
 mysql_smoke_assert($answer === '[2]', 'answer upsert did not update row');
 
+$pdo->exec("UPDATE assignments SET focus_policy='strict' WHERE id=1");
+$pdo->exec("INSERT INTO attempt_security_events (attempt_id,event_type,created_at)
+            VALUES (1,'hidden_pending',UTC_TIMESTAMP()-INTERVAL 30 SECOND),(1,'visible',UTC_TIMESTAMP())");
+mysql_smoke_assert(finalize_stale_attempts($pdo,1,2,1)===0,'visible attempt closed too early');
+$pdo->exec("UPDATE attempts SET started_at=UTC_TIMESTAMP()-INTERVAL 2 MINUTE,
+            last_seen_at=UTC_TIMESTAMP(),time_limit_snapshot=1 WHERE id=1");
+mysql_smoke_assert(finalize_stale_attempts($pdo,1,2,1)===1,'MySQL deadline not finalized');
+mysql_smoke_assert($pdo->query('SELECT termination_reason FROM attempts WHERE id=1')->fetchColumn()==='time_limit',
+    'MySQL termination reason mismatch');
+
 $pdo->exec(
     "UPDATE attempts
      SET status = 'submitted',
@@ -256,5 +267,30 @@ $backup = backup_create_archive($pdo, 'manual');
 mysql_smoke_assert(!empty($backup['file']), 'MySQL backup file missing');
 mysql_smoke_assert(($backup['database_driver'] ?? '') === 'mysql', 'backup driver is not mysql');
 mysql_smoke_assert((int)($backup['size_bytes'] ?? 0) > 0, 'MySQL backup archive empty');
+
+// Restore only into a new disposable schema on the existing local CI service.
+if (getenv('GITHUB_ACTIONS') === 'true') {
+    $zip = new ZipArchive();
+    mysql_smoke_assert($zip->open(backup_dir().'/'.$backup['file']) === true, 'backup ZIP unreadable');
+    $dump = $zip->getFromName('database/urovia-mysql.sql');
+    $zip->close();
+    mysql_smoke_assert(is_string($dump) && str_starts_with($dump, '-- UROVIA MySQL backup'), 'dump missing');
+    $restore = 'urovia_ci_restore_' . bin2hex(random_bytes(6));
+    $pdo->exec("CREATE DATABASE `$restore` CHARACTER SET utf8mb4");
+    try {
+        $pdo->exec("USE `$restore`");
+        mysql_smoke_assert($pdo->query('SELECT DATABASE()')->fetchColumn() === $restore, 'restore schema mismatch');
+        $pdo->exec($dump);
+        foreach (['users','assignments','attempts','answers','attempt_security_events'] as $table) {
+            $expected = $pdo->query("SELECT * FROM urovia_ci.`$table` ORDER BY id")->fetchAll();
+            $actual = $pdo->query("SELECT * FROM `$table` ORDER BY id")->fetchAll();
+            mysql_smoke_assert($expected === $actual, 'restored rows differ in '.$table);
+        }
+        echo "MySQL isolated restore OK (five tables compared)\n";
+    } finally {
+        $pdo->exec('USE urovia_ci');
+        $pdo->exec("DROP DATABASE `$restore`");
+    }
+}
 
 echo "MySQL schema, auth identity lookup, password reset storage, upsert, dashboard and backup OK\n";

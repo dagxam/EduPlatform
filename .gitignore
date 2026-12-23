@@ -27,6 +27,8 @@ storage/mysql-machine-migration.done
 
 storage/yookassa-config.php
 storage/yookassa-config.php.tmp
+storage/ai-config.php
+storage/ai-config.php.tmp
 
 # Production signing material is never part of a checkout or website.
 *.jks

@@ -48,7 +48,7 @@ function attempt_for_student(PDO $pdo, int $attemptId, int $studentId, bool $clo
     }
     // Before any student endpoint can refresh last_seen or return questions,
     // retire a disconnected or expired attempt, even if close never arrived.
-    if (attempt_time_expired($attempt) || attempt_is_stale($attempt, attempt_disconnect_grace($attempt)) || (!$closing && attempt_hidden_expired($pdo,$attempt))) {
+    if (attempt_time_expired($attempt) || attempt_is_stale($attempt, attempt_disconnect_grace($attempt))) {
         finalize_stale_attempts($pdo, (int)$attempt['assignment_id'], $studentId);
         $stmt->execute(['attempt_id'=>$attemptId, 'student_id'=>$studentId]);
         $attempt = $stmt->fetch() ?: $attempt;
@@ -117,11 +117,6 @@ function attempt_exit_reason(PDO $pdo, array $attempt, int $terminalGrace=8): ?s
     return $event && $event['event_type']!=='visible' && strtotime($event['created_at'].' UTC')<=time()-8 ? 'page_hidden' : null;
 }
 
-function attempt_hidden_expired(PDO $pdo, array $attempt): bool
-{
-    return attempt_exit_reason($pdo,$attempt)!==null;
-}
-
 function attempt_disconnect_grace(array $attempt): int
 {
     return ($attempt['focus_policy'] ?? 'allow') === 'strict' ? 120 : 600;
@@ -155,7 +150,32 @@ function finalize_stale_attempts(
         $params['school_id'] = $schoolId;
     }
 
-    $sql .= ' ORDER BY COALESCE(at.last_seen_at, at.started_at), at.id LIMIT 500';
+    // Apply the batch limit to candidates, not to the first 500 healthy sessions.
+    // Match attempt_exit_reason: the first terminal event wins, otherwise only
+    // the latest legacy visibility signal matters. Recheck before writing below.
+    $now = time();
+    $params['now_utc'] = gmdate('Y-m-d H:i:s', $now);
+    $params['strict_cutoff'] = gmdate('Y-m-d H:i:s', $now - attempt_disconnect_grace(['focus_policy' => 'strict']));
+    $params['normal_cutoff'] = gmdate('Y-m-d H:i:s', $now - attempt_disconnect_grace([]));
+    $params['exit_cutoff'] = gmdate('Y-m-d H:i:s', $now - 8);
+    $elapsed = db_is_mysql($pdo)
+        ? 'TIMESTAMPDIFF(SECOND, at.started_at, :now_utc)'
+        : "(strftime('%s', :now_utc) - strftime('%s', at.started_at))";
+    $sql .= " AND (
+        (COALESCE(at.time_limit_snapshot, ass.time_limit_minutes) > 0
+         AND $elapsed >= 60 * COALESCE(at.time_limit_snapshot, ass.time_limit_minutes))
+        OR COALESCE(at.last_seen_at, at.started_at) <
+           CASE WHEN ass.focus_policy = 'strict' THEN :strict_cutoff ELSE :normal_cutoff END
+        OR (ass.focus_policy = 'strict' AND COALESCE(
+            (SELECT ev.created_at FROM attempt_security_events ev
+             WHERE ev.attempt_id = at.id AND ev.event_type IN ('hidden_exit','blur_exit','fullscreen_exit','page_exit')
+             ORDER BY ev.id ASC LIMIT 1),
+            (SELECT CASE WHEN ev.event_type <> 'visible' THEN ev.created_at END
+             FROM attempt_security_events ev
+             WHERE ev.attempt_id = at.id AND ev.event_type IN ('hidden_pending','hidden','visible')
+             ORDER BY ev.id DESC LIMIT 1)
+        ) <= :exit_cutoff)
+    ) ORDER BY COALESCE(at.last_seen_at, at.started_at), at.id LIMIT 500";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $rows = $stmt->fetchAll();
@@ -164,7 +184,6 @@ function finalize_stale_attempts(
     foreach ($rows as $row) {
         // Unconfirmed disconnection is not cheating; allow reconnects in ordinary mode.
         $grace=attempt_disconnect_grace($row);
-        if(!attempt_time_expired($row)&&!attempt_is_stale($row,$grace)&&!attempt_hidden_expired($pdo,$row))continue;
         $check=$pdo->prepare('SELECT id,status,started_at,last_seen_at FROM attempts WHERE id=?');$check->execute([(int)$row['id']]);$fresh=$check->fetch();
         if(!$fresh||$fresh['status']!=='in_progress')continue;
         $fresh['time_limit_minutes']=$row['time_limit_minutes'];

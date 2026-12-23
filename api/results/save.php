@@ -46,7 +46,6 @@ $before = [
     'score' => $attempt['manual_score'],
     'percent' => $attempt['manual_percent'],
     'grade' => $attempt['manual_grade'],
-    'comment' => $attempt['manual_comment'],
 ];
 
 $stmt = $pdo->prepare(
@@ -76,12 +75,12 @@ audit_event('attempt_result_draft_updated', 'attempt', $attemptId, [
         'score' => $score,
         'percent' => $percent,
         'grade' => $grade,
-        'comment' => $comment,
     ],
 ], $schoolId, (int)$user['id']);
 
 json_response([
     'ok' => true,
+    'revision' => (int)$attempt['result_revision'],
     'draft' => [
         'score' => $score,
         'max_score' => $maxScore,

@@ -21,6 +21,6 @@ try {
     }
     json_response(['ok'=>true,'assignment_id'=>(int)$row['assignment_id'],'class_id'=>(int)$row['class_id'],'student_id'=>(int)$row['student_id'],'title'=>(string)$row['title']]);
 } catch(PDOException $e) {
-    error_log('PAPER lookup: '.$e->getMessage());
+    error_log('PAPER lookup: '.get_class($e));
     json_response(['ok'=>false,'error'=>'Бланк недоступен. Сначала подготовьте персональные бланки.'],404);
 }

@@ -32,14 +32,43 @@ $grade = in_array((string)($attempt['manual_grade'] ?? ''), ['2', '3', '4', '5']
     : grade_from_percent_for_school($pdo, $schoolId, $percent);
 $comment = trim((string)($attempt['manual_comment'] ?? ''));
 
+// Current clients confirm the draft they just saved. Older clients only send
+// the attempt ID. Both paths still publish exclusively from the database.
+$conflict = ['ok' => false, 'error' => 'Результат уже изменён. Обновите список и проверьте оценку.'];
+if (isset($data['draft'])) {
+    $draft = $data['draft'];
+    if (!is_array($draft) || (int)($data['revision'] ?? -1) !== $revision - 1
+        || (float)($draft['score'] ?? -1) !== $score
+        || ($draft['grade'] ?? null) !== $grade
+        || ($draft['comment'] ?? null) !== $comment) {
+        json_response($conflict, 409);
+    }
+}
+
 $pdo->beginTransaction();
 try {
+    // Never overwrite a newer draft or create two revisions for one confirmation.
+    if (!db_is_mysql($pdo)) {
+        // Take SQLite's writer lock before reading, as in attempt_write_transaction.
+        $pdo->prepare('UPDATE attempts SET result_revision = result_revision WHERE id = ?')->execute([$attemptId]);
+    }
+    $lock = $pdo->prepare(
+        'SELECT result_revision, manual_score, manual_percent, manual_grade, manual_comment,
+                manual_updated_by, manual_updated_at, max_score
+         FROM attempts WHERE id = ?' . (db_is_mysql($pdo) ? ' FOR UPDATE' : '')
+    );
+    $lock->execute([$attemptId]);
+    $fresh = $lock->fetch();
+    if (!$fresh || array_diff_assoc($fresh, $attempt)) {
+        $pdo->rollBack();
+        json_response($conflict, 409);
+    }
     $stmt = $pdo->prepare(
         'UPDATE attempts
          SET published_score = :score,
              published_percent = :percent,
              published_grade = :grade,
-             manual_grade = :grade,
+             manual_grade = :manual_grade,
              published_comment = :comment,
              result_published_at = CURRENT_TIMESTAMP,
              result_published_by = :user_id,
@@ -51,6 +80,7 @@ try {
         'score' => $score,
         'percent' => $percent,
         'grade' => $grade,
+        'manual_grade' => $grade,
         'comment' => $comment !== '' ? $comment : null,
         'user_id' => (int)$user['id'],
         'revision' => $revision,

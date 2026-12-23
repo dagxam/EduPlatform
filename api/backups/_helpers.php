@@ -25,6 +25,13 @@ function backup_quote_sqlite_path(string $path): string
     return str_replace("'", "''", $path);
 }
 
+function backup_is_asset_path(string $relative): bool
+{
+    // Keep service configuration, transient files and database copies out of archives.
+    return preg_match('~^(avatars|question-assets|assignment-imports)/~D', $relative) === 1
+        && preg_match('~(?:^|/)\.|\.(?:php|tmp|pem|sqlite(?:-.*)?)$~iD', $relative) === 0;
+}
+
 function backup_asset_files(): array
 {
     $storage = backup_storage_dir();
@@ -38,7 +45,7 @@ function backup_asset_files(): array
     );
 
     foreach ($iterator as $file) {
-        if (!$file instanceof SplFileInfo || !$file->isFile()) {
+        if (!$file instanceof SplFileInfo || $file->isLink() || !$file->isFile()) {
             continue;
         }
 
@@ -49,19 +56,7 @@ function backup_asset_files(): array
         }
 
         $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
-        if (
-            str_starts_with($relative, 'backups/') ||
-            preg_match('/^eduplatform\.sqlite(?:-.+)?$/', basename($relative)) ||
-            in_array(basename($relative), [
-                '.htaccess',
-                'db-config.php',
-                'db-config.php.tmp',
-                'maintenance.flag',
-                '.mysql-migration.lock',
-                'mysql-migration-private.pem',
-                'mysql-machine-migration.done',
-            ], true)
-        ) {
+        if (!backup_is_asset_path($relative)) {
             continue;
         }
 
@@ -402,6 +397,6 @@ function backup_maybe_run_daily(PDO $pdo): void
             fclose($lock);
         }
     } catch (Throwable $e) {
-        error_log('UVORIA automatic backup failed: ' . $e->getMessage());
+        error_log('UVORIA automatic backup failed: ' . get_class($e));
     }
 }

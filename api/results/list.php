@@ -24,7 +24,7 @@ $sql =
                AND COALESCE(ans.needs_review, 0) = 0) AS correct_count,
             CASE WHEN at.termination_reason = "paper" THEN (SELECT COUNT(*) FROM answers pa WHERE pa.attempt_id = at.id)
             ELSE (SELECT COUNT(*) FROM questions q WHERE q.assignment_id = at.assignment_id) END AS total_questions,
-            a.title AS assignment_title, a.teacher_id, a.subject_id,
+            a.title AS assignment_title, a.teacher_id, a.subject_id, a.school_id,
             s.name AS subject_name,
             u.first_name AS student_first_name, u.last_name AS student_last_name,
             COALESCE(c.display_name, c.name) AS class_name, c.id AS class_id
@@ -85,7 +85,7 @@ foreach ($rows as $row) {
             'percent' => (float)($row['manual_percent'] ?? 0),
             'grade' => in_array((string)($row['manual_grade'] ?? ''), ['2', '3', '4', '5'], true)
                 ? (string)$row['manual_grade']
-                : grade_from_percent_for_assignment($pdo,(int)$row['assignment_id'],(float)($row['manual_percent'] ?? 0)),
+                : grade_from_percent_for_school($pdo,$schoolId,(float)($row['manual_percent'] ?? 0)),
             'comment' => (string)($row['manual_comment'] ?? ''),
             'updated_at' => $row['manual_updated_at'],
         ] : null,

@@ -35,6 +35,13 @@ function load_fail(string $message): never
     exit(1);
 }
 
+function load_counters(PDO $pdo): array
+{
+    return $pdo->query("SHOW GLOBAL STATUS WHERE Variable_name IN
+        ('Innodb_row_lock_waits','Innodb_row_lock_time','Innodb_deadlocks','Questions','Threads_running')")
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+}
+
 function load_worker(int $offset, int $count): void
 {
     $pdo = load_db();
@@ -58,7 +65,11 @@ function load_worker(int $offset, int $count): void
          VALUES (?, ?, "in_progress", CURRENT_TIMESTAMP, ?, 45)'
     );
 
+    $durations = [];
+    $threads = [];
+    $nextSample = 0;
     for ($i = 0; $i < $count; $i++) {
+        $start = hrtime(true);
         $studentId = LOAD_STUDENT_FIRST_ID + $offset + $i;
         $insertAttempt->execute([
             LOAD_ASSIGNMENT_ID,
@@ -83,7 +94,16 @@ function load_worker(int $offset, int $count): void
         if ((float)$result['percent'] !== 100.0 || (string)$result['grade'] !== '5') {
             load_fail('incorrect final result for student ' . $studentId);
         }
+        $durations[] = (hrtime(true) - $start) / 1e6;
+        if ($offset === 0 && hrtime(true) >= $nextSample) {
+            $threads[] = (int)load_counters($pdo)['Threads_running'];
+            $nextSample = hrtime(true) + 250000000;
+        }
     }
+    $usage = function_exists('getrusage') ? getrusage() : [];
+    $cpu = ($usage['ru_utime.tv_sec'] ?? 0) + ($usage['ru_stime.tv_sec'] ?? 0)
+        + (($usage['ru_utime.tv_usec'] ?? 0) + ($usage['ru_stime.tv_usec'] ?? 0)) / 1e6;
+    echo json_encode([$durations, $threads, $cpu, memory_get_peak_usage(true)], JSON_THROW_ON_ERROR);
 }
 
 if (($argv[1] ?? '') === '--worker') {
@@ -211,6 +231,7 @@ try {
         }
     }
 
+    $before = load_counters($pdo);
     $startedAt = microtime(true);
     $workers = [];
     $baseCount = intdiv(LOAD_STUDENTS, LOAD_WORKERS);
@@ -245,6 +266,8 @@ try {
         $offset += $count;
     }
 
+    $latencies = $activeThreads = [];
+    $cpuSeconds = $maxWorkerMemory = 0;
     foreach ($workers as $worker) {
         $stdout = stream_get_contents($worker['stdout']);
         $stderr = stream_get_contents($worker['stderr']);
@@ -253,14 +276,18 @@ try {
         $exitCode = proc_close($worker['process']);
         if ($exitCode !== 0) {
             load_fail(
-                'worker ' . $worker['worker'] . ' exited with ' . $exitCode .
-                '; stdout=' . trim((string)$stdout) .
-                '; stderr=' . trim((string)$stderr)
+                'worker ' . $worker['worker'] . ' exited with ' . $exitCode
             );
         }
+        [$ms, $threads, $cpu, $memory] = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        array_push($latencies, ...$ms);
+        array_push($activeThreads, ...$threads);
+        $cpuSeconds += $cpu;
+        $maxWorkerMemory = max($memory, $maxWorkerMemory);
     }
 
     $elapsed = microtime(true) - $startedAt;
+    $after = load_counters($pdo);
 
     $attemptStats = $pdo->query(
         'SELECT COUNT(*) AS attempts,
@@ -304,6 +331,21 @@ try {
         load_fail('duplicate answer rows detected');
     }
 
+    if (count($latencies) !== LOAD_STUDENTS) load_fail('missing cycle timings');
+    sort($latencies, SORT_NUMERIC);
+    $p = static fn(float $q): float => $latencies[(int)ceil(count($latencies) * $q) - 1];
+    printf(
+        "DB cycles (no HTTP) p50=%.2f p95=%.2f p99=%.2f ms, %.2f/s, PHP CPU=%.3fs, peak PHP worker=%.1fMiB\n",
+        $p(0.50), $p(0.95), $p(0.99), LOAD_STUDENTS / $elapsed, $cpuSeconds, $maxWorkerMemory / 1048576
+    );
+    printf(
+        "DB counters: questions=%d, sampled running threads max=%d (%d samples), row waits=%d (%d ms), deadlocks=%s\n",
+        $after['Questions'] - $before['Questions'], max($activeThreads), count($activeThreads),
+        $after['Innodb_row_lock_waits'] - $before['Innodb_row_lock_waits'],
+        $after['Innodb_row_lock_time'] - $before['Innodb_row_lock_time'],
+        isset($after['Innodb_deadlocks'], $before['Innodb_deadlocks'])
+            ? (string)($after['Innodb_deadlocks'] - $before['Innodb_deadlocks']) : 'unavailable'
+    );
     printf(
         "MySQL concurrency OK: %d students, %d questions, %d workers, %.2fs\n",
         LOAD_STUDENTS,

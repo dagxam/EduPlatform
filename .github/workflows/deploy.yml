@@ -9,6 +9,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: urovia-deploy-${{ github.ref }}
   cancel-in-progress: false
@@ -31,10 +34,12 @@ jobs:
           --health-retries=10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.2'
           extensions: pdo_sqlite, pdo_mysql, zip, curl
@@ -194,7 +199,7 @@ jobs:
         id: ftp_upload
         continue-on-error: true
         if: github.ref == 'refs/heads/main'
-        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
         with:
           server: 188.127.241.85
           username: ${{ secrets.FTP_USERNAME }}
@@ -240,7 +245,7 @@ jobs:
 
       - name: Retry FTP upload after connection failure
         if: github.ref == 'refs/heads/main' && steps.ftp_upload.outcome == 'failure'
-        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
         with:
           server: 188.127.241.85
           username: ${{ secrets.FTP_USERNAME }}

@@ -185,6 +185,8 @@ if ($assignmentIds && $studentIds) {
             continue;
         }
 
+        // Assignment IDs above are restricted to this school's selected subject.
+        $attempt['school_id'] = $schoolId;
         $display = result_display_payload($attempt, $pdo);
         $adjusted = $display['published_override'];
         $percent = (float)($adjusted ? $attempt['published_percent'] : ($attempt['percent'] ?? 0));

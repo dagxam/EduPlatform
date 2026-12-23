@@ -4709,7 +4709,7 @@ async function publishResultRevision() {
   publishButton.textContent = 'Публикуем...';
 
   try {
-    await saveResultDraft(false);
+    const saved = await saveResultDraft(false);
     const confirmed = await appConfirm(
       'Опубликовать скорректированную оценку ученику? После публикации она сразу появится в разделе «Мои оценки».',
       { title:'Опубликовать новую оценку', okText:'Опубликовать' }
@@ -4720,7 +4720,7 @@ async function publishResultRevision() {
       method:'POST',
       credentials:'same-origin',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ attempt_id: attemptId })
+      body:JSON.stringify({ attempt_id: attemptId, revision: saved.revision, draft: saved.draft })
     });
     const data = await response.json();
     if (!response.ok || data.ok === false) throw new Error(data.error || 'Не удалось опубликовать оценку.');

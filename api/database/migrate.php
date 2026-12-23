@@ -56,7 +56,7 @@ foreach ($hosts as $host) {
         $selected = $candidate;
         break;
     } catch (Throwable $e) {
-        $connectErrors[] = $host . ': ' . $e->getMessage();
+        $connectErrors[] = $host . ': не удалось подключиться';
     }
 }
 
@@ -97,11 +97,11 @@ try {
     ]);
 } catch (Throwable $e) {
     @unlink($flag);
-    error_log('[UROVIA] MySQL migration failed: ' . $e->getMessage());
+    error_log('[UROVIA] MySQL migration failed: ' . get_class($e));
 
     json_response([
         'ok' => false,
-        'error' => 'Миграция остановлена без переключения базы: ' . $e->getMessage(),
+        'error' => 'Миграция остановлена без переключения базы. Проверьте подключение и журнал сервера.',
         'code' => 'MYSQL_MIGRATION_FAILED',
     ], 500);
 }

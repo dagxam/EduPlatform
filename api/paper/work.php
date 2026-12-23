@@ -204,6 +204,6 @@ if(db_is_mysql($pdo)) {
     json_response(['ok'=>false,'error'=>$e->getMessage()],in_array($e->getCode(),[403,404,409,422],true)?$e->getCode():409);
 } catch(Throwable $e) {
     if($pdo->inTransaction()) $pdo->rollBack();
-    error_log('UROVIA PAPER: '.$e->getMessage());
+    error_log('UROVIA PAPER: '.get_class($e));
     json_response(['ok'=>false,'error'=>'Не удалось обработать бумажную работу. Повторите попытку.'],500);
 }

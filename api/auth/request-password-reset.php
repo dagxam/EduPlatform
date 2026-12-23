@@ -92,7 +92,7 @@ if (
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        error_log('UROVIA password recovery request failed: ' . $e->getMessage());
+        error_log('UROVIA password recovery request failed: ' . get_class($e));
     }
 }
 

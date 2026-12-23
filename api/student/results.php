@@ -14,7 +14,7 @@ $stmt = $pdo->prepare(
             at.termination_reason, at.score, at.max_score, at.percent, at.grade,
             at.published_score, at.published_percent, at.published_grade,
             at.published_comment, at.result_published_at, at.result_revision,
-            a.title AS assignment_title,
+            a.title AS assignment_title, a.school_id,
             s.name AS subject_name
      FROM attempts at
      JOIN assignments a ON a.id = at.assignment_id

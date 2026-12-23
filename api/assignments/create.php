@@ -15,9 +15,7 @@ $timeLimit = isset($data['time_limit_minutes']) && $data['time_limit_minutes'] !
     ? max(1, (int)$data['time_limit_minutes'])
     : null;
 $maxAttempts = max(1, min(10, (int)($data['max_attempts'] ?? 1)));
-$focusPolicy = in_array(($data['focus_policy'] ?? 'allow'), ['allow', 'strict'], true)
-    ? (string)$data['focus_policy']
-    : 'allow';
+$focusPolicy = ($data['focus_policy'] ?? 'allow') === 'strict' ? 'strict' : 'allow';
 $variantCount = 1;
 $shuffleQuestions = 0;
 $shuffleOptions = 0;

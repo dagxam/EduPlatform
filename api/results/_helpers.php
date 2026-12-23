@@ -43,7 +43,12 @@ function result_has_unpublished_draft(array $row): bool
     if ($row['manual_score'] === null) return false;
     $manualAt = trim((string)($row['manual_updated_at'] ?? ''));
     $publishedAt = trim((string)($row['result_published_at'] ?? ''));
-    return $publishedAt === '' || ($manualAt !== '' && $manualAt > $publishedAt);
+    if ($publishedAt === '' || $manualAt > $publishedAt) return true;
+    if ($manualAt !== $publishedAt) return false;
+    // Both database engines store these timestamps to the second.
+    return (float)$row['manual_score'] !== (float)$row['published_score']
+        || (string)$row['manual_grade'] !== (string)$row['published_grade']
+        || (string)$row['manual_comment'] !== (string)$row['published_comment'];
 }
 
 function result_display_payload(array $row, ?PDO $pdo = null): array

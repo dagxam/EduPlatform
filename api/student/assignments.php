@@ -50,6 +50,23 @@ $stmt->execute([
 ]);
 $assignments = $stmt->fetchAll();
 
+// Fetch only the latest finished results for this student, in bounded batches.
+$latestResults = [];
+$latestIds = array_filter(array_column($assignments, 'latest_attempt_id'));
+foreach (array_chunk($latestIds, 500) as $ids) {
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $latest = $pdo->prepare(
+        "SELECT at.id, a.school_id, at.score, at.max_score, at.percent, at.grade,
+                at.published_score, at.published_percent, at.published_grade
+         FROM attempts at JOIN assignments a ON a.id = at.assignment_id
+         WHERE at.student_id = ? AND at.status <> 'in_progress' AND at.id IN ($marks)"
+    );
+    $latest->execute(array_merge([(int)$user['id']], $ids));
+    foreach ($latest as $row) {
+        $latestResults[(int)$row['id']] = $row;
+    }
+}
+
 foreach ($assignments as &$assignment) {
     $assignment['id'] = (int)$assignment['id'];
     $assignment['max_attempts'] = (int)$assignment['max_attempts'];
@@ -65,14 +82,10 @@ foreach ($assignments as &$assignment) {
     $assignment['assigned_personally'] = (int)($assignment['assigned_personally'] ?? 0);
     $assignment['last_percent'] = null;
     $assignment['last_grade'] = null;
-    if (!empty($assignment['latest_attempt_id'])) {
-        $latest=$pdo->prepare('SELECT * FROM attempts WHERE id=? AND student_id=?');
-        $latest->execute([(int)$assignment['latest_attempt_id'],(int)$user['id']]);
-        $row=$latest->fetch();
-        if ($row) {
-            $assignment['last_percent']=(float)($row['published_percent']??$row['percent']??0);
-            $assignment['last_grade']=attempt_result_grade($pdo,$row);
-        }
+    $row = $latestResults[(int)$assignment['latest_attempt_id']] ?? null;
+    if ($row) {
+        $assignment['last_percent'] = (float)($row['published_percent'] ?? $row['percent'] ?? 0);
+        $assignment['last_grade'] = attempt_result_grade($pdo, $row);
     }
     unset($assignment['latest_attempt_id']);
 }

@@ -78,7 +78,6 @@ audit_event('attempt_answer_corrected', 'attempt', $attemptId, [
     'student_id' => (int)$attempt['student_id'],
     'assignment_id' => (int)$attempt['assignment_id'],
     'question_id' => $questionId,
-    'answer_text' => $graded['answer_text'],
     'score' => (float)$graded['score'],
     'is_correct' => (int)$graded['is_correct'],
     'needs_review' => (int)$graded['needs_review'],

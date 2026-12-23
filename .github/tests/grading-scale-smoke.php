@@ -51,6 +51,17 @@ $grades=$pdo->query("SELECT $projection AS grade FROM attempts AS at ORDER BY ro
 grading_scale_assert(array_map('strval',$grades)===['4','3'],'aggregate SQL must match individual historical/override grades');
 $stored['published_score']=9.5; $stored['published_percent']=95; $stored['published_grade']='3';
 grading_scale_assert(result_display_payload($stored,$pdo)['grade']==='3','published teacher correction must prevail identically in all views');
+$stored['school_id']=123;
+grading_scale_assert(attempt_result_grade($pdo,$stored,true)==='4','joined scale must grade the original result independently');
+grading_scale_assert(attempt_result_grade($pdo,$stored)==='3','joined scale lost explicit correction');
+$sameSecond = [
+    'manual_score'=>9.5, 'manual_grade'=>'3', 'manual_comment'=>'',
+    'published_score'=>9.5, 'published_grade'=>'3', 'published_comment'=>null,
+    'manual_updated_at'=>'2026-01-01 10:00:00', 'result_published_at'=>'2026-01-01 10:00:00',
+];
+grading_scale_assert(!result_has_unpublished_draft($sameSecond),'published draft reappeared');
+$sameSecond['manual_grade']='4';
+grading_scale_assert(result_has_unpublished_draft($sameSecond),'same-second edit lost');
 
 $root = dirname(__DIR__, 2);
 $settings = file_get_contents($root . '/api/school/settings.php');

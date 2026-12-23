@@ -26,7 +26,7 @@ try {
         'backup' => $backup,
     ], 201);
 } catch (Throwable $e) {
-    error_log('UVORIA manual backup failed: ' . $e->getMessage());
+    error_log('UVORIA manual backup failed: ' . get_class($e));
     json_response([
         'ok' => false,
         'error' => 'Не удалось создать резервную копию. Проверьте свободное место и поддержку архивов на сервере.',

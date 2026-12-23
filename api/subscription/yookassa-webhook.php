@@ -7,7 +7,7 @@ if(!is_array($event) || empty($event['object']['id'])) json_response(['ok'=>true
 $eventName=(string)($event['event']??'');
 if(!in_array($eventName,['payment.succeeded','payment.canceled'],true)) json_response(['ok'=>true]);
 $paymentId=(string)$event['object']['id'];
-try{$payment=yookassa_request('GET','payments/'.rawurlencode($paymentId));}catch(Throwable $e){error_log('[UROVIA] YooKassa webhook verify failed: '.$e->getMessage());json_response(['ok'=>false],503);}
+try{$payment=yookassa_request('GET','payments/'.rawurlencode($paymentId));}catch(Throwable $e){error_log('[UROVIA] YooKassa webhook verify failed: '.get_class($e));json_response(['ok'=>false],503);}
 $metadata=$payment['metadata']??[];
 $orderId=(int)($metadata['order_id']??0);
 if($orderId<1) json_response(['ok'=>true]);

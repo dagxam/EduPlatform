@@ -126,7 +126,11 @@ security_assert(
     'student session must hide administrative controls defensively'
 );
 
-echo "UROVIA security smoke OK\n";
+foreach (['storage','database'] as $dir) {
+    $rules = security_read($root.'/'.$dir.'/.htaccess');
+    security_assert(preg_match('/^\s*Require all denied\s*$/m', $rules) === 1,
+        'private directory must have a standalone deny rule: '.$dir);
+}
 
 
 $assignmentCreate = security_read($root . '/api/assignments/create.php');
@@ -145,3 +149,14 @@ security_assert(str_contains(security_read($root.'/api/auth/login.php'),"throttl
 security_assert(str_contains(security_read($root.'/api/student/login.php'),"throttle_check('student_login_ip'"),'student IP-wide throttle missing');
 security_assert(str_contains(security_read($root.'/api/profile/upload-avatar.php'),'16000000'),'avatar pixel limit missing');
 security_assert(str_contains(security_read($root.'/api/subscription/yookassa-webhook.php'),'$claim->rowCount()===1'),'payment activation must be atomically claimed');
+
+require_once $root.'/api/backups/_helpers.php';
+foreach (['ai-config.php','yookassa-config.php','db-config.php.tmp','mysql-migration.json',
+          'backups/old.zip','eduplatform.sqlite','avatars/.htaccess','question-assets/file.php'] as $name) {
+    security_assert(!backup_is_asset_path($name), 'non-asset selected by backup');
+}
+foreach (['avatars/a.png','question-assets/b.jpg','assignment-imports/test.docx'] as $name) {
+    security_assert(backup_is_asset_path($name), 'user asset missing from backup');
+}
+
+echo "UROVIA security smoke OK\n";

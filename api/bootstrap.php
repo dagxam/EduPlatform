@@ -2,6 +2,7 @@
 declare(strict_types=1);
 ini_set('display_errors','0');
 ini_set('log_errors','1');
+header_remove('X-Powered-By');
 // All database timestamps are UTC; browser converts only for display.
 date_default_timezone_set('UTC');
 
@@ -135,8 +136,8 @@ function json_response(array $data, int $status = 200): never
 if (PHP_SAPI !== 'cli') {
     set_exception_handler(static function (Throwable $error): void {
         error_log(
-            '[UROVIA] Unhandled exception: ' . get_class($error) . ': ' .
-            $error->getMessage() . ' in ' . $error->getFile() . ':' . $error->getLine()
+            '[UROVIA] Unhandled exception: ' . get_class($error) .
+            ' in ' . basename($error->getFile()) . ':' . $error->getLine()
         );
 
         if (!headers_sent()) {
@@ -159,8 +160,8 @@ if (PHP_SAPI !== 'cli') {
         }
 
         error_log(
-            '[UROVIA] Fatal error: ' . (string)($error['message'] ?? '') .
-            ' in ' . (string)($error['file'] ?? '') . ':' . (string)($error['line'] ?? '')
+            '[UROVIA] Fatal error type ' . (int)$error['type'] .
+            ' in ' . basename((string)($error['file'] ?? '')) . ':' . (int)($error['line'] ?? 0)
         );
 
         if (!headers_sent()) {
@@ -672,7 +673,7 @@ function app_db(): PDO
         try {
             $pdo->exec("SET time_zone = '+00:00'");
         } catch (Throwable $e) {
-            error_log('[UROVIA] Could not force MySQL UTC timezone: ' . $e->getMessage());
+            error_log('[UROVIA] Could not force MySQL UTC timezone: ' . get_class($e));
         }
 
         mysql_apply_schema($pdo);
@@ -708,7 +709,7 @@ function app_db(): PDO
         }
         $pdo->exec('PRAGMA synchronous = NORMAL');
     } catch (Throwable $e) {
-        error_log('[UROVIA] SQLite WAL setup skipped: ' . $e->getMessage());
+        error_log('[UROVIA] SQLite WAL setup skipped: ' . get_class($e));
     }
 
     $schemaFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'database' . DIRECTORY_SEPARATOR . 'schema.sql';
@@ -2298,9 +2299,13 @@ function attempt_result_grade(PDO $pdo, array $row, bool $automaticOnly=false): 
     $score = $published ? ($row['published_score']??null) : ($row['score']??null);
     if ($percent===null && $score!==null && (float)($row['max_score']??0)>0) $percent=round((float)$score/(float)$row['max_score']*100,2);
     if ($percent!==null && is_numeric($percent)) {
+        // Result lists already join the assignment or restrict it to one school.
+        if (array_key_exists('school_id', $row)) {
+            return grade_from_percent_for_school($pdo, (int)$row['school_id'], (float)$percent);
+        }
         return !empty($row['assignment_id'])
             ? grade_from_percent_for_assignment($pdo,(int)$row['assignment_id'],(float)$percent)
-            : grade_from_percent_for_school($pdo,isset($row['school_id'])?(int)$row['school_id']:null,(float)$percent);
+            : grade_from_percent((float)$percent);
     }
     return in_array($stored,['2','3','4','5'],true) ? $stored : '2';
 }
