@@ -20,6 +20,10 @@
   let androidReleaseLoading = false;
   let lastAndroidReleaseCheck = 0;
   let lastApkDownload = 0;
+  let androidConfirmOpen = false;
+  let androidPreviousFocus = null;
+  let androidInertTarget = null;
+  let androidPreviousInert = false;
 
   const modes = ['standalone'];
   const isStandalone = () =>
@@ -65,17 +69,26 @@
         ? 'UROVIA ' + androidRelease.version + ' · ' + (androidRelease.bytes / (1024*1024)).toFixed(2) + ' МБ · SHA-256: ' + androidRelease.sha256
         : 'Проверяем APK';
     }
-    if (suppressed) document.getElementById('pwaIosGuide')?.classList.add('hidden');
+    if (suppressed) {
+      document.getElementById('pwaIosGuide')?.classList.add('hidden');
+      closeAndroidConfirmation(false);
+    }
+    const confirmation = document.getElementById('pwaAndroidConfirmDownload');
+    if (confirmation) confirmation.disabled = suppressed || androidReleaseLoading || !androidRelease;
+    setText('pwaAndroidConfirmDetails', androidReleaseLoading ? 'Проверяем файл…'
+      : androidRelease ? 'UROVIA ' + androidRelease.version + ' · ' + (androidRelease.bytes / (1024*1024)).toFixed(2) + ' МБ'
+      : 'APK временно недоступен. Попробуйте позже.');
   }
 
-  async function checkAndroidRelease() {
+  async function checkAndroidRelease(force = false) {
     // All uninstalled login-page visitors may download the official APK,
     // including desktop users transferring it to a phone.
     if (!document.getElementById('pwaLoginMount') || installSuppressed()
       || typeof window.fetch !== 'function' || androidReleaseLoading
-      || Date.now() - lastAndroidReleaseCheck < 60000) return;
+      || (!force && Date.now() - lastAndroidReleaseCheck < 60000)) return;
     androidReleaseLoading = true;
     lastAndroidReleaseCheck = Date.now();
+    refreshInstallLinks();
     try {
       const response = await window.fetch('/downloads/android/release.json', {
         cache:'no-store', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer'
@@ -90,10 +103,50 @@
     }
   }
 
+  function closeAndroidConfirmation(restoreFocus = true) {
+    if (!androidConfirmOpen) return;
+    androidConfirmOpen = false;
+    document.getElementById('pwaAndroidConfirm')?.classList.add('hidden');
+    if (androidInertTarget) androidInertTarget.inert = androidPreviousInert;
+    androidInertTarget = null;
+    if (restoreFocus && !installSuppressed()) androidPreviousFocus?.focus();
+    androidPreviousFocus = null;
+  }
+
+  function openAndroidConfirmation() {
+    if (androidConfirmOpen || !androidRelease || installSuppressed()) return;
+    const guide = document.getElementById('pwaIosGuide');
+    if (guide && !guide.classList.contains('hidden')) return;
+    const dialog = document.getElementById('pwaAndroidConfirm');
+    if (!dialog) return;
+    androidConfirmOpen = true;
+    androidPreviousFocus = document.getElementById('pwaAndroidDownload');
+    androidInertTarget = document.querySelector?.('main.auth-shell') || null;
+    if (androidInertTarget) {
+      androidPreviousInert = androidInertTarget.inert;
+      androidInertTarget.inert = true;
+    }
+    dialog.classList.remove('hidden');
+    // Default to Cancel so Enter after opening does not start a download.
+    document.getElementById('pwaAndroidConfirmCancel')?.focus();
+    // Refresh metadata before enabling confirmation, even if the cached
+    // release shown on the login page is valid. Never auto-download on fetch.
+    checkAndroidRelease(true).catch(() => {});
+    refreshInstallLinks();
+  }
+
   function downloadAndroidApk(event) {
-    if (!androidRelease || installSuppressed() || event?.isTrusted === false
-      || navigator.userActivation?.isActive === false || Date.now() - lastApkDownload < 1500) return;
+    if (!androidConfirmOpen || !androidRelease || androidReleaseLoading || installSuppressed()
+      || event?.isTrusted !== true || navigator.userActivation?.isActive === false
+      || Date.now() - lastApkDownload < 1500) return;
+    if (Date.now() - lastAndroidReleaseCheck >= 60000) {
+      checkAndroidRelease(true).catch(() => {});
+      return; // A fresh user confirmation is needed after a stale release check.
+    }
     lastApkDownload = Date.now();
+    // Consume this confirmation before dispatching the download. A second
+    // click on the dialog can no longer start a second request.
+    closeAndroidConfirmation();
     const link = document.createElement('a');
     link.href = androidRelease.url;
     link.download = androidRelease.url.split('/').pop();
@@ -121,7 +174,7 @@
     if (!mount) return; // No application actions in any cabinet or PAPER screen.
     const actions = document.createElement('div');
     actions.className = 'pwa-login-actions';
-    actions.innerHTML = '<button type="button" id="pwaAndroidDownload" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6.3 7 4.8 4.8l1-.7 1.6 2.4A10 10 0 0 1 12 5.4c1.7 0 3.2.4 4.6 1.1l1.6-2.4 1 .7L17.7 7A9.2 9.2 0 0 1 22 15H2a9.2 9.2 0 0 1 4.3-8Zm1.5 4.8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm8.4 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/></svg>Android</button>' +
+    actions.innerHTML = '<button type="button" id="pwaAndroidDownload" aria-haspopup="dialog" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6.3 7 4.8 4.8l1-.7 1.6 2.4A10 10 0 0 1 12 5.4c1.7 0 3.2.4 4.6 1.1l1.6-2.4 1 .7L17.7 7A9.2 9.2 0 0 1 22 15H2a9.2 9.2 0 0 1 4.3-8Zm1.5 4.8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm8.4 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/></svg>Android</button>' +
       '<button type="button" id="pwaIosInstall" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 19h4"/></svg>iOS</button>' +
       '<span id="pwaDownloadStatus" role="status" aria-live="polite"></span>';
     mount.append(actions);
@@ -140,9 +193,42 @@
     document.body.append(guide);
     const ios = document.getElementById('pwaIosInstall');
     const close = document.getElementById('pwaGuideClose');
-    document.getElementById('pwaAndroidDownload')?.addEventListener('click', downloadAndroidApk);
+    const androidDialog = document.createElement('div');
+    androidDialog.id = 'pwaAndroidConfirm';
+    androidDialog.className = 'pwa-ios-modal hidden';
+    androidDialog.innerHTML = '<div class="pwa-ios-card" role="dialog" aria-modal="true" aria-labelledby="pwaAndroidConfirmTitle" aria-describedby="pwaAndroidConfirmDescription pwaAndroidConfirmDetails">' +
+      '<button type="button" class="pwa-ios-close" id="pwaAndroidConfirmClose" aria-label="Закрыть">×</button>' +
+      '<h2 id="pwaAndroidConfirmTitle">Скачать UROVIA для Android?</h2>' +
+      '<p id="pwaAndroidConfirmDescription">Будет скачан APK приложения. Для установки потребуется подтверждение Android.</p>' +
+      '<p id="pwaAndroidConfirmDetails" role="status" aria-live="polite"></p>' +
+      '<div class="pwa-android-confirm-actions"><button type="button" id="pwaAndroidConfirmCancel">Отмена</button>' +
+      '<button type="button" id="pwaAndroidConfirmDownload" disabled>Скачать APK</button></div></div>';
+    document.body.append(androidDialog);
+    document.getElementById('pwaAndroidDownload')?.addEventListener('click', openAndroidConfirmation);
+    document.getElementById('pwaAndroidConfirmDownload')?.addEventListener('click', downloadAndroidApk);
+    document.getElementById('pwaAndroidConfirmCancel')?.addEventListener('click', () => closeAndroidConfirmation());
+    document.getElementById('pwaAndroidConfirmClose')?.addEventListener('click', () => closeAndroidConfirmation());
+    document.addEventListener('keydown', event => {
+      if (!androidConfirmOpen) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeAndroidConfirmation();
+      } else if (event.key === 'Tab') {
+        const controls = ['pwaAndroidConfirmClose','pwaAndroidConfirmCancel','pwaAndroidConfirmDownload']
+          .map(id => document.getElementById(id)).filter(node => node && !node.disabled);
+        const index = controls.indexOf(document.activeElement);
+        event.preventDefault();
+        const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0)
+          : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        controls[next]?.focus();
+      }
+    });
+    document.addEventListener('focusin', event => {
+      if (androidConfirmOpen && !androidDialog.contains(event.target))
+        document.getElementById('pwaAndroidConfirmCancel')?.focus();
+    });
     ios?.addEventListener('click', () => {
-      if (installSuppressed()) return;
+      if (installSuppressed() || androidConfirmOpen) return;
       guide.classList.remove('hidden');
       close?.focus();
     });
