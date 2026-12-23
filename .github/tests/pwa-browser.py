@@ -45,87 +45,48 @@ def serve(route):
                   body=file.read_bytes())
 
 
-# Hold both promises so we can reproduce a late event before the first settles.
-SIMULATE = """
-Object.defineProperty(navigator, 'install', {value: undefined});
-Object.defineProperty(navigator, 'getInstalledRelatedApps', {value: async () => window.apps || []});
+SIMULATE = '''
 window.calls = [];
 window.offer = () => {
     const ev = new Event('beforeinstallprompt', {cancelable: true});
-    ev.userChoice = new Promise(resolve => ev.finish = resolve);
-    ev.prompt = () => {
-        calls.push({activation: navigator.userActivation?.isActive, open: !pwaInstallGuide.classList.contains('hidden')});
-        window.finish = ev.finish;
-        return new Promise(() => {});
-    };
-    return !dispatchEvent(ev);
+    ev.prompt = () => { calls.push('prompt'); };
+    return dispatchEvent(ev);
 };
-"""
-
+'''
 
 def simulate(browser, brand, ua):
-    ctx = browser.new_context(user_agent=ua, has_touch=True, service_workers='block',
-                              viewport={'width': 390 if brand == 'Safari' else 1024, 'height': 640})
-    ctx.route('**/*', serve)
+    ctx=browser.new_context(user_agent=ua, has_touch=True, service_workers='block',
+                            viewport={'width':1024,'height':640})
+    ctx.route('**/*',serve)
     ctx.add_init_script(SIMULATE)
-    p = ctx.new_page()
+    p=ctx.new_page()
     p.set_default_timeout(5000)
-    errors = []
-    p.on('pageerror', lambda e: errors.append(str(e)))
-    p.goto(ORIGIN + '/login.html')
-    install, guide, action = [p.locator('#' + name) for name in
-                              ('pwaInstallButton', 'pwaInstallGuide', 'pwaNativeGuideAction')]
-    install.tap()
+    errors=[]
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.goto(ORIGIN+'/login.html#android-install-help')
+    ios=p.locator('#pwaIosInstall')
+    guide=p.locator('#pwaIosGuide')
+    ios.wait_for()
+    assert p.locator('#pwaInstallButton').count()==0 and not guide.is_visible()
+    assert not p.evaluate('offer()') and p.evaluate('calls.length===0')
+    assert not guide.is_visible()
+    ios.tap()
     guide.wait_for()
-    assert brand in guide.inner_text(), (brand, guide.inner_text())
-    assert not action.is_visible()
-    assert p.evaluate('offer()')
-    if brand == 'Safari':
-        assert not action.is_visible() and 'Поделиться' in guide.inner_text()
-    else:
-        action.tap()
-        assert p.evaluate('offer()')
-        assert action.get_attribute('aria-disabled') == 'true'
-        action.tap(force=True)  # Exercise the lock even for a delivered second tap.
-        assert p.evaluate('calls.length') == 1
-        assert p.evaluate('calls[0].activation && calls[0].open')
-        p.evaluate("""() => {
-            finish({outcome:'dismissed'});
-            dispatchEvent(new Event('focus'));
-            dispatchEvent(new Event('pageshow'));
-            document.dispatchEvent(new Event('visibilitychange'));
-            pwaInstallGuide.click();
-        }""")
-        assert guide.is_visible() and action.is_visible()
-        assert 'закрыто' in guide.inner_text()
-        action.tap()
-        p.evaluate("""() => {
-            finish({outcome:'accepted'});
-            dispatchEvent(new Event('appinstalled'));
-        }""")
-        assert p.evaluate('calls.length') == 2 and guide.is_visible() and install.is_visible()
-        p.evaluate("""() => {
-            window.apps=[{platform:'webapp', url:'/manifest.webmanifest', id:'/'}];
-            dispatchEvent(new Event('focus'));
-        }""")
-        guide.wait_for(state='hidden')
-        assert not install.is_visible()
-        p.evaluate("window.apps=[]; dispatchEvent(new Event('pageshow'))")
-        install.wait_for()
-        assert p.evaluate('offer()')
-        install.tap()
-        assert not guide.is_visible()
-        assert p.evaluate('calls.length===3 && calls[2].activation && !calls[2].open')
-        p.evaluate("finish({outcome:'dismissed'})")
-        guide.wait_for()
-    p.locator('#pwaGuideDone').tap()
-    assert not guide.is_visible() and install.is_visible() and not errors, (brand, errors)
+    assert all(t in guide.inner_text() for t in ['Safari','Поделиться','На экран Домой','Добавить'])
+    assert p.locator('#pwaAndroidDownload').is_disabled()
+    p.locator('#pwaGuideClose').tap()
+    assert not guide.is_visible() and ios.is_visible()
+    ios.tap(); guide.wait_for()
+    p.keyboard.press('Escape')
+    assert not guide.is_visible()
+    p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:true}}))")
+    assert not ios.is_visible() and not p.evaluate('offer()')
+    p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:false}}))")
+    assert ios.is_visible() and not errors
     ctx.close()
-    print('Simulated profile OK:', brand, flush=True)
+    print('Manual-only profile OK:', brand,flush=True)
 
 
-# Test the login action with the signed release in Mi/Yandex and with controlled
-# payloads for fault paths. A completed download is not an Android installation.
 def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, signed=False):
     data = b'APK download fixture'
     release = {'version':'1.0.0', 'versionCode':1, 'package':'ru.urovia.app',
@@ -181,46 +142,32 @@ def simulate_apk(browser, ua, primary=True, metadata='valid', hidden=False, sign
     errors=[]
     p.on('pageerror', lambda e:errors.append(str(e)))
     p.goto(origin + '/login.html')
-    install, guide, apk = [p.locator('#' + name) for name in
-                           ('pwaInstallButton', 'pwaInstallGuide', 'pwaApkAction')]
+    apk, guide, ios = [p.locator('#' + name) for name in
+                           ('pwaAndroidDownload', 'pwaIosGuide', 'pwaIosInstall')]
+    assert p.locator('#pwaInstallButton').count()==0
     if hidden:
-        assert not install.is_visible() and not apk.is_visible() and not requests
+        assert not ios.is_visible() and not apk.is_visible() and not requests
     elif metadata != 'valid':
-        p.wait_for_function("document.querySelector('#pwaInstallLabel')?.textContent.includes('Как установить')")
-        install.tap()
-        guide.wait_for()
-        assert not apk.is_visible() and release['url'] not in requests
-    elif primary:
-        p.wait_for_function("document.querySelector('#pwaInstallLabel')?.textContent.includes('(APK)')")
-        # Even if the browser supplies a competing native prompt, APK wins.
-        p.evaluate('offer()')
-        assert p.evaluate("calls.length === 0")
-        with p.expect_download() as downloaded:
-            install.tap()
-        result=downloaded.value
-        assert result.suggested_filename == filename
-        assert result.path().read_bytes() == data
-        assert p.evaluate("calls.length === 0")
-        assert install.is_visible() and guide.is_visible() and apk.is_visible()
-        assert release['sha256'] == p.locator('#pwaApkChecksum').text_content()
-        assert 'подтвердите установку' in p.locator('#pwaApkStatus').inner_text()
-        # A double-tap must not trigger another download.
-        apk.tap(force=True)
-        assert requests.count(release['url']) == 1
-        p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:true}}))")
-        assert not install.is_visible() and not apk.is_visible()
+        p.wait_for_function("document.querySelector('#pwaDownloadStatus')?.textContent.includes('недоступен')")
+        assert apk.is_disabled() and ios.is_visible()
+        assert not guide.is_visible() and release['url'] not in requests
     else:
-        # Chrome retains the deferred native prompt. APK is offered only as
-        # an explicit fallback inside the help dialog.
-        p.evaluate('offer()')
-        install.tap()
-        assert p.evaluate("calls.length === 1") and release['url'] not in requests
-        p.evaluate("finish({outcome:'dismissed'})")
-        guide.wait_for()
-        apk.wait_for()
+        p.wait_for_function("document.querySelector('#pwaAndroidDownload')?.disabled === false")
+        assert not p.evaluate('offer()') and p.evaluate("calls.length === 0")
+        assert not guide.is_visible()
         with p.expect_download() as downloaded:
             apk.tap()
-        assert downloaded.value.path().read_bytes() == data and install.is_visible()
+        result=downloaded.value
+        assert result.suggested_filename==filename
+        assert result.path().read_bytes()==data
+        assert p.evaluate("calls.length===0")
+        assert apk.is_visible() and ios.is_visible() and not guide.is_visible()
+        assert release['sha256'] in apk.get_attribute('title')
+        assert 'подтвердите установку' in p.locator('#pwaDownloadStatus').inner_text()
+        apk.tap(force=True)
+        assert requests.count(release['url'])==1
+        p.evaluate("dispatchEvent(new CustomEvent('urovia:assessment-state',{detail:{active:true}}))")
+        assert not apk.is_visible() and not ios.is_visible()
     assert not errors, errors
     ctx.close()
     server.shutdown()
@@ -240,7 +187,7 @@ if __name__ == '__main__':
             ua:navigator.userAgent, beforeinstallprompt:'onbeforeinstallprompt' in window,
             install:typeof navigator.install, detector:typeof navigator.getInstalledRelatedApps
         })"""), flush=True)
-        assert page.locator('#pwaInstallButton').is_visible()
+        assert page.locator('#pwaIosInstall').is_visible() and page.locator('#pwaInstallButton').count()==0
         page.close()
         for brand, ua in PROFILES.items():
             simulate(b, brand, ua)
@@ -249,7 +196,9 @@ if __name__ == '__main__':
         linux_tablet='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36 '
         simulate_apk(b,linux_tablet+'YaBrowser/26.0')
         simulate_apk(b,linux_tablet+'MiuiBrowser/17.0')
-        simulate_apk(b,PROFILES['Chrome'],primary=False)
+        simulate_apk(b,PROFILES['Chrome'])
+        simulate_apk(b,'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36',signed=True)
+        simulate_apk(b,PROFILES['Safari'])
         simulate_apk(b,PROFILES['Mi Browser'],metadata='missing')
         simulate_apk(b,PROFILES['Яндекс Браузер'],metadata='bad')
         simulate_apk(b,ANDROID+'UROVIAAndroid/1.0.0',hidden=True)

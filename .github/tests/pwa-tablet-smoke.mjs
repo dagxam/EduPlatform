@@ -28,19 +28,15 @@ assert(/styles\.css\?v=\d+/.test(index), 'app styles must be versioned');
 assert(/const CACHE = 'uvoria-v\d+'/.test(sw), 'service worker cache must be versioned');
 assert(loginCss.includes('Tablet auth layout and touch ergonomics v46'));
 assert(appCss.includes('Tablet touch and scroll access v76'));
-assert(pwa.includes('showInstallGuide'));
-assert(pwa.includes('isYandex()'));
 assert(pwa.includes('beforeinstallprompt'));
 assert(apache.includes('application/manifest+json .webmanifest'));
-assert(pwa.includes("window.addEventListener('appinstalled'"));
-assert(!pwa.includes('pwaInstallConfirmed'), 'no button can declare an unverified installation');
-assert(pwa.includes('pwaCheckInstall'));
-assert(pwa.includes('urovia-pwa-installed-v1'), 'legacy install key must be cleared for users upgrading from old builds');
-assert(pwa.includes('urovia-pwa-installed-v2'), 'recognize and remove stale confirmation hints from earlier builds');
+assert(!pwa.includes('pwaInstallButton') && !pwa.includes('pwaInstallConfirmed'));
+assert(!pwa.includes('navigator.install(') && !pwa.includes('.prompt()'));
+assert(pwa.includes('urovia-pwa-installed-v1') && pwa.includes('urovia-pwa-installed-v2'));
 assert(pwa.includes('clearLegacyInstalledFlag()'));
-assert(pwa.includes('getInstalledRelatedApps'), 'supported browsers should detect an already-installed PWA');
 assert(Array.isArray(manifest.related_applications) && manifest.related_applications.some(app => app.platform === 'webapp' && app.url.includes('manifest.webmanifest')));
-assert(pwa.includes("install.className = 'pwa-install-button';"), 'install action must be visible by default in an ordinary browser');
+assert(pwa.includes('pwaAndroidDownload') && pwa.includes('pwaIosInstall'));
+assert(pwa.includes("if (!mount) return; // No application actions in any cabinet"));
 assert(pwa.includes('Обновить UROVIA'), 'PWA update action must be clearly distinguished from assignment completion');
 assert(pwa.includes('pwaUpdateToast'), 'PWA must render one update notification');
 assert(!pwa.includes('pwaUpdateShortcut'), 'PWA must not render a duplicate update shortcut');
@@ -55,28 +51,22 @@ assert(read('pwa.css').includes('Single release update toast v51'), 'single upda
 assert(!read('pwa.css').includes('.pwa-update-shortcut'), 'duplicate update shortcut styling must be removed');
 assert(pwa.includes('urovia:assessment-state'), 'PWA updates must listen to assessment state');
 assert(pwa.includes('assessmentUiVisible'), 'PWA update toast must be deferred while a student assessment is visible');
-assert(pwa.includes('Android · установить как приложение'), 'Android install button should be device-aware');
-assert(pwa.includes('Открывать как веб-приложение'), 'iOS guide must distinguish the web app from a bookmark');
-assert(pwa.includes('APK-файл для этого не требуется'), 'Android guide should explain browser app installation');
-assert(pwa.includes('На экран Домой'), 'iOS guide must include the Safari menu action');
-assert(pwa.includes('Открываем установку…'), 'native Android prompt should show clear progress state');
-assert(pwa.includes("typeof navigator.install === 'function'"), 'Android should detect the modern Web Install API when available');
-assert(/\bnavigator\.install\(\)/.test(pwa), 'Android should invoke the modern Web Install API from the install action');
-assert(read('pwa.css').includes('Device-aware install action v47'), 'tablet install controls must include device-aware styling');
-assert(read('pwa.css').includes('@media (min-width:641px) and (max-width:1180px) and (pointer:coarse)'), 'tablet PWA install button must keep the base touch layout');
-assert(read('pwa.css').includes('Android tablet install CTA v48'), 'Android tablets must have a larger install CTA');
-assert(read('pwa.css').includes('@media (min-width:641px) and (max-width:1366px) and (pointer:coarse)'), 'Android tablet install CTA must cover common tablet widths');
+assert(pwa.includes('Поделиться') && pwa.includes('На экран Домой') && pwa.includes('Добавить'));
+assert(!pwa.includes('navigator.share') && !pwa.includes('#android-install-help'));
+assert(pwa.includes('/downloads/android/release.json') && pwa.includes("redirect:'error'"));
+assert(pwa.includes('UROVIAAndroid') && pwa.includes('isStandalone()'));
+assert(loginCss.includes('.pwa-login-actions button') && loginCss.includes('min-height:44px'));
 console.log('Tablet layout and cross-browser PWA regression checks OK');
 
-// The install control participates in the login header layout rather than
+// The install control participates in the connection panel layout rather than
 // covering the login or connection form. Short screens may still scroll.
 assert(login.includes('id="pwaLoginMount"'));
-assert(pwa.includes("document.getElementById('pwaLoginMount') || document.body"));
+assert(login.indexOf('id="openConnectBtn"') < login.indexOf('id="pwaLoginMount"'));
 assert(read('login.js').includes('document.body.dataset.authState=name'));
 const viewportLayout = loginCss.slice(loginCss.indexOf('/* Viewport-fit login:'));
 assert(viewportLayout.includes('1.2dvh'));
-assert(viewportLayout.includes('#pwaLoginMount #pwaInstallButton'));
-assert(viewportLayout.includes('position:static'));
+assert(viewportLayout.includes('#pwaLoginMount'));
+assert(viewportLayout.includes('grid-template-columns:repeat(2,minmax(0,1fr))'));
 assert(!/overflow-y\s*:\s*hidden|overflow\s*:\s*hidden/.test(viewportLayout), 'forms must remain scrollable when content exceeds the viewport');
 assert(index.includes('id="resultsStudentLeaderCard"'));
 for (const place of [1, 2, 3]) {

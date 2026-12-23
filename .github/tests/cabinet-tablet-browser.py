@@ -122,23 +122,16 @@ def vendor_install(browser):
         page.route('**/downloads/android/release.json',lambda r:r.fulfill(status=404,body=''))
         page.route('**/api/auth/me.php',lambda r:r.fulfill(json={'authenticated':False}))
         page.goto('https://urovia.test/login.html')
-        p=page.locator('#pwaInstallButton');p.tap()
-        guide=page.locator('#pwaInstallGuide')
+        page.locator('#pwaIosInstall').wait_for()
+        assert page.locator('#pwaAndroidDownload').is_disabled()
+        assert page.locator('#pwaInstallButton').count()==0
+        assert not page.locator('#pwaIosGuide').is_visible()
+        page.locator('#pwaIosInstall').tap()
+        guide=page.locator('#pwaIosGuide')
         guide.wait_for()
-        assert p.is_visible()
-        assert not page.locator('#pwaInstallConfirmed').is_visible()
-        assert ('Яндекс' if 'YaB' in suffix else 'Mi Browser') in guide.inner_text()
-        action=page.locator('#pwaOpenChrome')
-        # This is a fixed public destination activated only by an ordinary user click.
-        # This desktop runner cannot verify that an Android app actually handles it.
-        assert not action.is_visible(), 'Never suggest switching browsers as the primary action'
-        page.get_by_text('На Redmi не появился значок?',exact=True).click()
-        guide.get_by_text('Если вы выбрали создание ярлыка',exact=False).wait_for(state='visible',timeout=4000)
-        assert 'разрешение на создание ярлыков' in guide.inner_text()
-        page.get_by_text('Другой способ: через Chrome',exact=True).click()
-        assert action.is_visible() and action.get_attribute('href').startswith('intent://urovia.ru/#Intent;scheme=https;package=com.android.chrome;')
-        page.locator('#pwaGuideDone').tap()
-        assert not guide.is_visible() and p.is_visible()
+        assert 'Поделиться' in guide.inner_text()
+        page.locator('#pwaGuideClose').tap()
+        assert not guide.is_visible()
         ctx.close()
         print('Login -> vendor install path OK',suffix)
 def toolbar(browser):
