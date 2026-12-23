@@ -21,6 +21,8 @@ function pricing_limit(mixed $value): string
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+  <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png">
+
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Тарифы и цены UROVIA</title>
 <meta name="description" content="Актуальные тарифы и фиксированные цены на цифровую подписку UROVIA для учителей и администраторов.">

@@ -19,6 +19,8 @@ $ownerDisplay = $owner !== '' ? $owner : 'владелец сервиса UROVIA
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+  <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png">
+
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Публичная оферта — UROVIA</title>
 <meta name="description" content="Публичная оферта UROVIA на предоставление платного цифрового доступа к функциям образовательной платформы.">

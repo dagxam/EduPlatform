@@ -389,18 +389,15 @@ body{min-height:100vh;min-height:100dvh;-webkit-text-size-adjust:100%}
 
 /* Viewport-fit login: proportionate spacing, never crop forms or lock scrolling. */
 .auth-brand-row{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
-#pwaLoginMount{min-width:0;max-width:100%}
-#pwaLoginMount #pwaInstallButton{
-  position:static;inset:auto;min-width:0;max-width:100%;width:auto;
-  min-height:44px!important;padding:7px 10px!important;gap:7px;border-radius:12px;
-  justify-content:flex-start;box-shadow:none;border:1px solid rgba(255,255,255,.26);
-  background:rgba(255,255,255,.13);color:#fff
-}
-#pwaLoginMount #pwaInstallButton .pwa-install-icon{width:26px;height:26px;flex:none;border-radius:8px;font-size:16px}
-#pwaLoginMount #pwaInstallButton .pwa-install-copy{align-items:flex-start;text-align:left}
-#pwaLoginMount #pwaInstallButton .pwa-install-copy>span{font-size:13px}
-#pwaLoginMount #pwaInstallButton .pwa-install-copy>small{font-size:10px;margin-top:3px}
-#pwaLoginMount #pwaInstallButton:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#pwaLoginMount{min-width:0;max-width:100%;margin-top:7px;grid-column:1/-1}
+.pwa-login-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.pwa-login-actions button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:6px 9px;border:1px solid #d5e0ed;border-radius:10px;background:#fff;color:#29425e;font-size:13px;font-weight:800;cursor:pointer;touch-action:manipulation}
+.pwa-login-actions button:first-child{color:#17643e;background:#f0fbf4;border-color:#c4e7cf}
+.pwa-login-actions button svg{width:20px;height:20px;flex:none}
+.pwa-login-actions button:focus-visible{outline:2px solid #1d68f0;outline-offset:2px}
+.pwa-login-actions button:disabled{opacity:.55;cursor:not-allowed}
+#pwaDownloadStatus{grid-column:1/-1;font-size:12px;line-height:1.35;color:#536778}
+#pwaDownloadStatus:empty{display:none}
 @media(min-width:601px){
   body[data-auth-state="login"]{--auth-gap:clamp(6px,1.2dvh,13px);--auth-pad:clamp(12px,2.4dvh,30px)}
   body[data-auth-state="login"] .auth-info{
@@ -447,7 +444,6 @@ body{min-height:100vh;min-height:100dvh;-webkit-text-size-adjust:100%}
 /* Keep small-screen scrolling and reduced visual viewport (e.g. keyboard) usable. */
 @media(max-width:600px){
   .auth-brand-row{gap:8px}
-  #pwaLoginMount #pwaInstallButton{width:100%}
   #loginState .login-mode{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   #loginState .mode-btn{font-size:12px;padding:8px 5px}
 }

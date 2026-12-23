@@ -258,3 +258,11 @@ body:has(#pwaUpdateToast:not(.hidden)) #pwaInstallButton{visibility:hidden}
 .pwa-apk-options p{font-size:12px;line-height:1.45}
 .pwa-apk-options button{min-height:44px;border:0;border-radius:9px;padding:10px 12px;background:#196b45;color:white;font-weight:800;cursor:pointer;touch-action:manipulation}
 .pwa-apk-options code{display:block;overflow-wrap:anywhere;user-select:all;font-size:12px}
+
+/* User-requested iOS instructions, never an unsolicited popup. */
+#pwaIosGuide{position:fixed;inset:0;z-index:200;display:grid;place-items:center}
+#pwaIosGuide .pwa-ios-card{padding:27px 24px;max-width:430px;box-sizing:border-box}
+#pwaIosGuide .pwa-ios-close{background:#d32f3f;color:#fff;border-radius:50%;width:44px;height:44px;font-size:25px;line-height:1}
+#pwaIosGuide .pwa-ios-card h2{padding-right:44px;margin-top:0}
+#pwaIosGuide .pwa-ios-card li span{flex:none}
+#pwaIosGuide .pwa-ios-close:focus-visible{outline:2px solid #1d68f0;outline-offset:3px}

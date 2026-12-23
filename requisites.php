@@ -35,6 +35,8 @@ $profileComplete = !in_array('', $required, true);
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+  <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png">
+
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Реквизиты и контакты — UROVIA</title>
 <meta name="description" content="Публичные реквизиты и контакты владельца образовательной платформы UROVIA.">
